@@ -31,9 +31,9 @@
 #
 #  Ordner          Vergleich LaTeX     Wer bearbeitet?
 #  -----------     ---------------     -----------------------------------------
-#  app/            .tex  (Quelle)      DU  – app.R, results.rds, helpers.R
+#  app/            .tex  (Quelle)      DU  – app.R, helpers.R, data/, content/
 #  docs/           .pdf  (fertig)      NUR shinylive::export() – nie von Hand!
-#  scripts/        –                   DU  – packages.R, 01_compute.R
+#  scripts/        –                   DU  – packages.R, 02_prepare_data.R, ...
 #  R/              –                   DU  – methods.R (Funktionen)
 #
 #  shinylive::export("app", "docs") "kompiliert" app/ zu einer fertigen
@@ -80,6 +80,10 @@ if (FALSE) {
 # A2) ERGEBNISSE AKTUALISIEREN (nur wenn neu gerechnet wurde)
 # -----------------------------------------------------------------------------
 if (FALSE) {
+
+  # [R] Indexdaten + GARCH-Residuen für den Tab "Data" neu erzeugen
+  #     (lädt von Yahoo, schreibt app/data/indices.rds; Zeitraum oben im Skript)
+  source("scripts/02_prepare_data.R")
 
   # Variante A: Rechnen im Projekt "Masterarbeit" (empfohlen)
   #   1. [RStudio] Masterarbeit öffnen, Rechenskript laufen lassen,
@@ -242,6 +246,9 @@ if (FALSE) {
 
   # [R] .DS_Store, .Rhistory etc. global aus allen Repos raushalten
   usethis::git_vaccinate()
+
+  # [Terminal] Größere Pushes erlauben (sonst HTTP 400 bei docs/ mit webR)
+  #   git config --global http.postBuffer 524288000
 
   # [R] Check
   usethis::git_sitrep()

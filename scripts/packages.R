@@ -13,6 +13,7 @@ options(install.packages.compile.from.source = "never")   # Binärpakete bevorzu
 # -----------------------------------------------------------------------------
 pkgs_app <- c(               # Anzeige / Publishen (alle webR-fähig außer usethis/httpuv)
   "shiny", "shinylive", "httpuv", "usethis",
+  "bslib", "markdown",
   "dplyr", "tidyr", "ggplot2", "patchwork"
 )
 
@@ -67,11 +68,12 @@ if (!requireNamespace("EQRN", quietly = TRUE)) {
 }
 
 # -----------------------------------------------------------------------------
-# 3) Torch-Backend (libtorch) für EQRN – einmalig, lädt ca. 1 GB
+# 3) Torch-Backend (libtorch) für EQRN – nur bei Bedarf, lädt ca. 1 GB
 # -----------------------------------------------------------------------------
-if (requireNamespace("torch", quietly = TRUE) && !torch::torch_is_installed()) {
-  message("Installiere Torch-Backend …")
-  torch::install_torch()
+INSTALL_TORCH <- FALSE   # auf TRUE setzen, wenn EQRN hier laufen soll
+if (INSTALL_TORCH) {
+  tryCatch(torch::install_torch(),
+           error = function(e) message("Torch-Backend: ", conditionMessage(e)))
 }
 
 # -----------------------------------------------------------------------------
