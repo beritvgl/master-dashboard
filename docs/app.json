@@ -1,0 +1,1 @@
+[{"name":"app.R","content":"library(shiny)\nui <- fluidPage(h3(\"master-dashboard läuft\"))\nserver <- function(input, output) {}\nshinyApp(ui, server)\n","type":"text"}]
