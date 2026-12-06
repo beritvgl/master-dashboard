@@ -122,6 +122,31 @@ data_main <- tagList(
   show_if("exc",  section("5f · Exceedances over u",            NULL, plotOutput("p_exc",  height = "auto")))
 )
 
+# KaTeX (CDN) rendert $...$ und $$...$$ im Methods-Tab
+katex_deps <- tagList(
+  tags$link(rel = "stylesheet",
+            href = "https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css"),
+  tags$script(src = "https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"),
+  tags$script(src = "https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js"),
+  tags$script(HTML("
+    function renderMethodsMath() {
+      var el = document.querySelector('.methods');
+      if (!el || typeof renderMathInElement === 'undefined') return;
+      renderMathInElement(el, {
+        delimiters: [
+          {left: '$$', right: '$$', display: true},
+          {left: '\\\\[', right: '\\\\]', display: true},
+          {left: '$',  right: '$',  display: false},
+          {left: '\\\\(', right: '\\\\)', display: false}
+        ],
+        throwOnError: false
+      });
+    }
+    window.addEventListener('load', renderMethodsMath);
+    document.addEventListener('shown.bs.tab', renderMethodsMath);
+  "))
+)
+
 placeholder <- function(title, text) {
   div(class = "p-4", style = "max-width: 900px;", h3(title), p(class = "text-muted", text))
 }
@@ -145,7 +170,8 @@ ui <- page_navbar(
             div(class = "methods", style = "max-width: 1300px; margin: auto; padding: 1rem;",
                 div(class = "alert alert-info",
                     "Working draft (German). Overview of the candidate methods for extreme quantile regression."),
-                includeMarkdown("content/methods.md"))),
+                includeMarkdown("content/methods.md"),
+                katex_deps)),
 
   nav_panel("Simulation",
             placeholder("Simulation", "Coming soon: simulation study with the selected methods.")),
