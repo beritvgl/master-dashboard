@@ -171,20 +171,27 @@ katex_deps <- tagList(
   tags$script(src = "https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js"),
   tags$script(HTML("
     function renderMethodsMath() {
-      var el = document.querySelector('.methods');
-      if (!el || typeof renderMathInElement === 'undefined') return;
-      renderMathInElement(el, {
-        delimiters: [
-          {left: '$$', right: '$$', display: true},
-          {left: '\\\\[', right: '\\\\]', display: true},
-          {left: '$',  right: '$',  display: false},
-          {left: '\\\\(', right: '\\\\)', display: false}
-        ],
-        throwOnError: false
+      if (typeof renderMathInElement === 'undefined') return;
+      document.querySelectorAll('.methods, .sim-eq').forEach(function(el) {
+        renderMathInElement(el, {
+          delimiters: [
+            {left: '$$', right: '$$', display: true},
+            {left: '\\\\[', right: '\\\\]', display: true},
+            {left: '$',  right: '$',  display: false},
+            {left: '\\\\(', right: '\\\\)', display: false}
+          ],
+          throwOnError: false
+        });
       });
     }
     window.addEventListener('load', renderMethodsMath);
     document.addEventListener('shown.bs.tab', renderMethodsMath);
+    // dynamisch eingefügte Gleichungen (Simulation-Tab): Shiny-Events sind jQuery-Events, daher MutationObserver
+    (function() {
+      var timer = null;
+      new MutationObserver(function() { clearTimeout(timer); timer = setTimeout(renderMethodsMath, 120); })
+        .observe(document.documentElement, {childList: true, subtree: true});
+    })();
   "))
 )
 
