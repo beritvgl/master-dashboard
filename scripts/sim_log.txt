@@ -1,0 +1,14 @@
+[13:29] Zelle 1/10: T1-A
+[13:29] Zelle 2/10: T1-B
+[13:30] Zelle 3/10: T1-C
+[13:31] Zelle 4/10: T1-A-5000
+[13:33] Zelle 5/10: T2-lin-a
+[13:35] Zelle 6/10: T2-lin-b
+[13:37] Zelle 7/10: T2-lin-c
+[13:39] Zelle 8/10: T2-thr-a
+[13:42] Zelle 9/10: T2-thr-b
+[13:44] Zelle 10/10: T2-thr-c
+Validierung …
+Zusammenfassung …
+Error in an((L - mean(L))^2) : could not find function "an"
+Execution halted

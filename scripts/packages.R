@@ -22,11 +22,12 @@ pkgs_data <- c(              # Datenabruf
 )
 
 pkgs_methods <- c(           # Algorithmen (CRAN)
-  "rugarch",                 # GARCH-EVT
+  "rugarch",                 # GARCH-EVT, Verteilungen (rdist/qdist) für die Simulation
   "evd",                     # GPD
-  "quantreg",                # Quantilregression
-  "grf",                     # Quantile Forest (Zwischenquantile, Basis für erf)
-  "glmnet",                  # GARCH-EVT-l1 (Lasso)
+  "quantreg",                # Quantilregression (EXQAR)
+  "grf",                     # Quantile Forest (Zwischenquantile, Basis für ERF)
+  "glmnet",                  # GARCH-EVT-L1 (Lasso)
+  "evgam",                   # EGAM (GPD mit GAM für Skala und Form)
   "sandwich",                # Newey-West für Diebold-Mariano
   "torch", "EQRN",           # EQRN (Neuronales Netz)
   "remotes"                  # für GitHub-Installationen

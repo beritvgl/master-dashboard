@@ -15,6 +15,7 @@ library(ggplot2)
 library(markdown)   # für includeMarkdown(); explizit laden, damit Shinylive es mitpackt
 
 source("helpers.R")
+source("sim_tab.R", local = TRUE)
 
 DB   <- readRDS("data/indices.rds")
 META <- DB$meta
@@ -39,6 +40,34 @@ PLOTS <- c("1 · Data overview"      = "overview",
            "5e · Extremal index"    = "exi",
            "5f · Exceedances"       = "exc")
 TAIL_PLOTS <- c("qq", "pqq", "hill", "me", "exi", "exc")
+
+# ---- Rollierende GPD-Parameter + Extremalindex (für 5f) ----------------------
+# GPD-ML (Nelder-Mead), xi auf (-0.2, 1.0) beschränkt
+gpd_mle <- function(y) {
+  nll <- function(par) {
+    xi <- -0.2 + 1.2 * plogis(par[1]); sg <- exp(par[2]); z <- 1 + xi * y / sg
+    if (any(z <= 0)) return(1e10)
+    length(y) * log(sg) + (1 / xi + 1) * sum(log(z))
+  }
+  o <- optim(c(0, log(mean(y))), nll, method = "Nelder-Mead")
+  c(xi = -0.2 + 1.2 * plogis(o$par[1]), sigma = exp(o$par[2]))
+}
+
+# Gleitendes Fenster (win Beobachtungen, Schritt step): je Fenster Schwelle u = q-Quantil des Fensters,
+# GPD-ML auf die Exceedances, Ferro-Segers-Schätzer für theta. SE: asymptotisch (ML-Theorie).
+roll_gpd <- function(x, dates, q, win, step = 20, min_exc = 25) {
+  n <- length(x); if (n < win) return(NULL)
+  out <- lapply(seq(win, n, by = step), function(e) {
+    w <- x[(e - win + 1):e]; u <- unname(quantile(w, q)); y <- w[w > u] - u; k <- length(y)
+    if (k < min_exc) return(NULL)
+    f <- gpd_mle(y)
+    data.frame(date = dates[e], k = k, shape = f[["xi"]], scale = f[["sigma"]],
+               se_shape = (1 + f[["xi"]]) / sqrt(k),
+               se_scale = f[["sigma"]] * sqrt(2 * (1 + f[["xi"]]) / k),
+               theta = ferro_segers(w, u))
+  })
+  do.call(rbind, out)
+}
 
 # ---- UI-Bausteine ------------------------------------------------------------
 # Abschnitt nur anzeigen, wenn in "Sections" angehakt (Eingaben bleiben erhalten)
@@ -119,7 +148,19 @@ data_main <- tagList(
   show_if("hill", section("5c · Tail index (Hill plot)",        NULL, plotOutput("p_hill", height = "auto"))),
   show_if("me",   section("5d · Mean excess plot",              NULL, plotOutput("p_me",   height = "auto"))),
   show_if("exi",  section("5e · Extremal index over threshold", NULL, plotOutput("p_exi",  height = "auto"))),
-  show_if("exc",  section("5f · Exceedances over u",            NULL, plotOutput("p_exc",  height = "auto")))
+  show_if("exc",  section(
+    "5f · Exceedances over u",
+    ctrl(sliderInput("exc_win", "Rolling window (trading days)", min = 500, max = 3000, value = 1250, step = 250)),
+    plotOutput("p_exc", height = "auto"),
+    h6(class = "mt-3", "Rolling GPD scale σ, shape ξ and extremal index θ"),
+    plotOutput("p_exc_par", height = "auto"),
+    p(class = "text-muted small",
+      "Method: in each window the threshold is the q-quantile of the window (q = slider above); GPD fitted to the exceedances by maximum likelihood ",
+      "(σ in loss units, ξ restricted to (−0.2, 1)); θ by the Ferro–Segers intervals estimator. Shaded band: asymptotic 95 % ML band ",
+      "(ξ: ±1.96·(1+ξ)/√k, σ: ±1.96·σ·√(2(1+ξ)/k), k = exceedances per window); no band for θ. ",
+      "Windows overlap, so neighbouring points are strongly dependent. Estimates are shown at the window end date."),
+    div(class = "alert alert-warning mt-3", h6("Deutung"), uiOutput("exc_interp"))
+  ))
 )
 
 # KaTeX (CDN) rendert $...$ und $$...$$ im Methods-Tab
@@ -173,8 +214,7 @@ ui <- page_navbar(
                 includeMarkdown("content/methods.md"),
                 katex_deps)),
 
-  nav_panel("Simulation",
-            placeholder("Simulation", "Coming soon: simulation study with the selected methods.")),
+  nav_panel("Simulation", sim_ui()),
 
   nav_panel("Empirical Study",
             placeholder("Empirical Study", "Coming soon: VaR forecasts and backtests on the index data.")),
@@ -185,6 +225,8 @@ ui <- page_navbar(
 
 # ---- Server ------------------------------------------------------------------
 server <- function(input, output, session) {
+
+  sim_server(input, output, session)   # Tab "Simulation" (sim_tab.R)
 
   n_idx  <- reactive(max(1, length(input$idx)))
   n_col  <- reactive(if (n_idx() == 1) 1 else 2)
@@ -356,6 +398,60 @@ server <- function(input, output, session) {
       labs(x = "Threshold quantile", y = "θ̂",
            caption = "θ = 1: no clustering of extremes; θ < 1: extremes occur in clusters (mean cluster size 1/θ).") + THEME
   }, height = h_grid())
+
+  roll_list <- reactive({
+    req(input$exc_win, input$q)
+    lapply(tail_list(), function(t) roll_gpd(t$x, t$date, input$q, input$exc_win))
+  })
+
+  output$p_exc_par <- renderPlot({
+    df <- bind_idx(roll_list(), function(r) r)
+    shiny::validate(shiny::need(!is.null(df) && nrow(df) > 0,
+                                "Too few exceedances per window: lower the threshold quantile q, enlarge the window or widen the period."))
+    df$index <- factor(df$index, levels = input$idx)
+    P <- c("Scale σ", "Shape ξ", "Extremal index θ")
+    long <- rbind(
+      data.frame(index = df$index, date = df$date, par = P[1], value = df$scale,
+                 lo = df$scale - 1.96 * df$se_scale, hi = df$scale + 1.96 * df$se_scale),
+      data.frame(index = df$index, date = df$date, par = P[2], value = df$shape,
+                 lo = df$shape - 1.96 * df$se_shape, hi = df$shape + 1.96 * df$se_shape),
+      data.frame(index = df$index, date = df$date, par = P[3], value = df$theta, lo = NA_real_, hi = NA_real_))
+    long$par <- factor(long$par, levels = P)
+    ggplot(long, aes(date, value)) +
+      geom_ribbon(aes(ymin = lo, ymax = hi), fill = COL$ci, alpha = 0.2, na.rm = TRUE) +
+      geom_line(colour = COL$line, na.rm = TRUE) +
+      facet_grid(par ~ index, scales = "free_y") +       # Parameter untereinander, je Index eine Spalte
+      labs(x = NULL, y = NULL) + THEME
+  }, height = 640)
+
+  output$exc_interp <- renderUI({
+    rl <- roll_list(); items <- list()
+    for (nm in names(rl)) {
+      r <- rl[[nm]]
+      if (is.null(r) || nrow(r) < 5) next
+      band  <- median(2 * 1.96 * r$se_shape)
+      rng   <- diff(range(r$shape))
+      i_max <- which.max(r$scale); i_min <- which.min(r$scale)
+      th    <- r$theta[is.finite(r$theta)]
+      txt <- sprintf(
+        paste0("<b>%s</b> (median %d exceedances per window). ",
+               "<b>ξ̂</b> ranges from %.2f to %.2f (typical 95%% band width %.2f): %s ",
+               "<b>σ̂</b> varies by a factor of %.1f (maximum %s, minimum %s): %s"),
+        nm, round(median(r$k)), min(r$shape), max(r$shape), band,
+        if (rng <= 1.5 * band) "the variation stays within the estimation noise, so a constant ξ is plausible."
+        else "the variation exceeds the estimation noise, so the tail shape itself may change over time.",
+        max(r$scale) / min(r$scale), format(r$date[i_max], "%Y-%m"), format(r$date[i_min], "%Y-%m"),
+        if (max(r$scale) / min(r$scale) > 1.5) "the tail scale is clearly time-varying, which supports a volatility filter (GARCH) or covariates."
+        else "the tail scale is roughly constant over the sample.")
+      if (length(th) > 3)
+        txt <- paste0(txt, sprintf(
+          " <b>θ̂</b> averages %.2f (range %.2f to %.2f, lowest in %s = strongest clustering); θ̂ is very noisy with this few exceedances, so read only large, persistent moves.",
+          mean(th), min(th), max(th), format(r$date[which.min(r$theta)], "%Y-%m")))
+      items[[length(items) + 1]] <- tags$li(HTML(txt))
+    }
+    if (!length(items)) return(p("Not enough exceedances per window (see note above the plot)."))
+    tags$ul(items)
+  })
 
   output$p_exc <- renderPlot({
     df <- tail_bind(function(t) data.frame(date = t$date, x = t$x, exc = t$x > t$u))
