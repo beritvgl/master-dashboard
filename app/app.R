@@ -15,7 +15,13 @@ library(ggplot2)
 library(markdown)   # für includeMarkdown(); explizit laden, damit Shinylive es mitpackt
 
 source("helpers.R")
+
+# Schwellengitter für 1.5 und den Extremalindex-Plot (1.10): 0,60 bis 0,95 in 0,05er-Schritten, danach 0,955 bis 0,995 in 0,005er-Schritten
+Q_GRID <- round(c(seq(0.60, 0.95, by = 0.05), seq(0.955, 0.995, by = 0.005)), 3)
+exi_df <- function(x, qs = Q_GRID)                       # überschreibt die Version aus helpers.R (dort anderes Gitter)
+  data.frame(q = qs, theta = vapply(qs, function(q) tryCatch(ferro_segers(x, unname(quantile(x, q))), error = function(e) NA_real_), numeric(1)))
 source("sim_tab.R", local = TRUE)
+source("start_tab.R", local = TRUE)
 
 DB   <- readRDS("data/indices.rds")
 META <- DB$meta
@@ -29,16 +35,16 @@ OVERVIEW <- DAT |>
   right_join(META, by = "index") |>
   transmute(Index = index, Ticker = ticker, Country = country, Group = group, Start, End, n)
 
-PLOTS <- c("1 · Data overview"      = "overview",
-           "2 · Time series"        = "ts",
-           "3 · Summary statistics" = "stats",
-           "4 · ACF / PACF"         = "acf",
-           "5a · Normal QQ"         = "qq",
-           "5b · Pareto QQ"         = "pqq",
-           "5c · Tail index (Hill)" = "hill",
-           "5d · Mean excess"       = "me",
-           "5e · Extremal index"    = "exi",
-           "5f · Exceedances"       = "exc")
+PLOTS <- c("1.1 Datenüberblick"    = "overview",
+           "1.2 Zeitreihen"         = "ts",
+           "1.3 Summary-Statistik"  = "stats",
+           "1.4 ACF / PACF"         = "acf",
+           "1.6 Normal-QQ"          = "qq",
+           "1.7 Pareto-QQ"          = "pqq",
+           "1.8 Hill-Plot"          = "hill",
+           "1.9 Mean-Excess"        = "me",
+           "1.10 Extremalindex"     = "exi",
+           "1.11 Exceedances"       = "exc")
 TAIL_PLOTS <- c("qq", "pqq", "hill", "me", "exi", "exc")
 
 # ---- Rollierende GPD-Parameter + Extremalindex (für 5f) ----------------------
@@ -76,12 +82,15 @@ show_if <- function(ids, ui) {
   conditionalPanel(cond, ui)
 }
 
-# Karte mit Titel, optionaler Steuerleiste und Inhalt
+# Abschnitt im selben Stil wie auf den anderen Seiten (sec() aus sim_tab.R): Nummer, Titel – Frage, Steuerleiste, Inhalt.
+# Titel muss mit der Nummer beginnen, z. B. "1.3 Summary-Statistik – ...". Farbe nach Gruppe.
 section <- function(title, controls = NULL, ...) {
-  card(full_screen = TRUE,
-       card_header(title),
-       if (!is.null(controls)) div(class = "d-flex flex-wrap gap-4 align-items-end mb-2", controls),
-       ...)
+  num <- sub(" .*", "", title); ttl <- sub("^[0-9.]+ ", "", title)
+  n   <- suppressWarnings(as.integer(sub("^1\\.", "", num)))
+  col <- if (is.na(n) || n <= 2) "#2980B9" else if (n <= 4) "#8E44AD" else "#C0392B"
+  sec(num, col, ttl,
+      if (!is.null(controls)) div(class = "d-flex flex-wrap gap-4 align-items-end mb-2", controls),
+      ...)
 }
 ctrl <- function(...) div(style = "min-width: 220px;", ...)
 
@@ -97,30 +106,29 @@ data_sidebar <- sidebar(
 
 data_main <- tagList(
   show_if("overview", section(
-    "1 · Data overview", NULL,
+    "1.1 Datenüberblick – Welche Indizes und welchen Zeitraum haben wir?", NULL,
     tableOutput("tab_overview"),
     p(class = "text-muted small", "Source: Yahoo Finance (adjusted close), local currency, daily.")
   )),
 
   show_if("ts", section(
-    "2 · Time series",
+    "1.2 Zeitreihen – Wie sehen Preise und Renditen aus?",
     ctrl(selectizeInput("ts_series", "Series", SERIES, selected = c("price", "ret"),
                         multiple = TRUE, options = list(plugins = list("remove_button")))),
     plotOutput("p_ts", height = "auto")
   )),
 
   show_if("stats", section(
-    "3 · Summary statistics",
+    "1.3 Summary-Statistik – Wie schief und schwerrandig sind die Renditen?",
     tagList(
       ctrl(selectInput("stats_series", "Series", SERIES_STAT, selected = "ret")),
       ctrl(input_switch("tests", "Show tests", value = TRUE))
     ),
-    tableOutput("tab_stats"),
-    uiOutput("tests_ui")
+    div(class = "tbl-stat", tableOutput("tab_stats"), uiOutput("tests_ui"))
   )),
 
   show_if("acf", section(
-    "4 · ACF / PACF",
+    "1.4 ACF / PACF – Gibt es Autokorrelation und Volatilitätscluster?",
     tagList(
       ctrl(selectizeInput("acf_series", "Series", SERIES_STAT, selected = c("ret", "abs"),
                           multiple = TRUE, options = list(plugins = list("remove_button")))),
@@ -129,13 +137,13 @@ data_main <- tagList(
     plotOutput("p_acf", height = "auto")
   )),
 
-  # Tail-Einstellungen gelten für alle Plots 5a–5f
+  # Tail-Einstellungen gelten für alle Plots 1.6–1.11
   show_if(TAIL_PLOTS, section(
-    "5 · Tails – settings & summary",
+    "1.5 Tail-Einstellungen & Kennzahlen – Welche Schwelle, welche Tail-Kennzahlen?",
     tagList(
       ctrl(radioButtons("tail_input", "Tail input",
                         c("Losses L = −r" = "loss", "Residual losses −z (GJR-GARCH)" = "resid"))),
-      ctrl(sliderInput("q", "Threshold u = quantile", min = 0.80, max = 0.995, value = 0.95, step = 0.005))
+      ctrl(sliderInput("q", "Threshold u = quantile", min = 0.60, max = 0.995, value = 0.80, step = 0.005))
     ),
     tableOutput("tab_tail"),
     p(class = "text-muted small",
@@ -143,19 +151,17 @@ data_main <- tagList(
       "θ = extremal index (Ferro–Segers intervals estimator), k = number of exceedances over u. ",
       "GARCH residuals are fitted on the full sample (in-sample filter).")
   )),
-  show_if("qq",   section("5a · Normal QQ plot",                NULL, plotOutput("p_qq",   height = "auto"))),
-  show_if("pqq",  section("5b · Pareto quantile plot",          NULL, plotOutput("p_pqq",  height = "auto"))),
-  show_if("hill", section("5c · Tail index (Hill plot)",        NULL, plotOutput("p_hill", height = "auto"))),
-  show_if("me",   section("5d · Mean excess plot",              NULL, plotOutput("p_me",   height = "auto"))),
-  show_if("exi",  section("5e · Extremal index over threshold", NULL, plotOutput("p_exi",  height = "auto"))),
+  show_if("qq",   section("1.6 Normal-QQ – Weichen die Verluste von der Normalverteilung ab?",                NULL, plotOutput("p_qq",   height = "auto"))),
+  show_if("pqq",  section("1.7 Pareto-QQ – Ist der Rand pareto-artig?",          NULL, plotOutput("p_pqq",  height = "auto"))),
+  show_if("hill", section("1.8 Hill-Plot – Wie schwer ist der Rand (ξ)?",        NULL, plotOutput("p_hill", height = "auto"))),
+  show_if("me",   section("1.9 Mean-Excess – Ab welcher Schwelle ist eine GPD plausibel?",              NULL, plotOutput("p_me",   height = "auto"))),
+  show_if("exi",  section("1.10 Extremalindex – Wie stark clustern Extreme (θ)?", NULL, plotOutput("p_exi",  height = "auto"))),
   show_if("exc",  section(
-    "5f · Exceedances over u",
+    "1.11 Exceedances – Wann treten die Überschreitungen auf?",
     ctrl(sliderInput("exc_win", "Rolling window (trading days)", min = 500, max = 3000, value = 1250, step = 250)),
-    plotOutput("p_exc", height = "auto"),
-    h6(class = "mt-3", "Rolling GPD scale σ, shape ξ and extremal index θ"),
     plotOutput("p_exc_par", height = "auto"),
     p(class = "text-muted small",
-      "Method: in each window the threshold is the q-quantile of the window (q = slider above); GPD fitted to the exceedances by maximum likelihood ",
+      "Rows: losses with exceedances over u (red; dashed = u), then rolling GPD scale σ, shape ξ and extremal index θ. Method: in each window the threshold is the q-quantile of the window (q = slider above); GPD fitted to the exceedances by maximum likelihood ",
       "(σ in loss units, ξ restricted to (−0.2, 1)); θ by the Ferro–Segers intervals estimator. Shaded band: asymptotic 95 % ML band ",
       "(ξ: ±1.96·(1+ξ)/√k, σ: ±1.96·σ·√(2(1+ξ)/k), k = exceedances per window); no band for θ. ",
       "Windows overlap, so neighbouring points are strongly dependent. Estimates are shown at the window end date."),
@@ -200,31 +206,64 @@ placeholder <- function(title, text) {
 }
 
 ui <- page_navbar(
-  title    = "Extreme Quantile Regression for Financial Time Series",
+  title    = tags$span(class = "app-title", "Extreme Quantile Regression", tags$br(), "for Financial Time Series"),
   theme    = bs_theme(bootswatch = "flatly"),
   fillable = FALSE,
-  header   = tags$style(HTML("
+  header   = tags$style(HTML(paste0(SIM_CSS, "
     .methods table { border-collapse: collapse; width: 100%; font-size: .85rem; margin-bottom: 1.5rem; }
     .methods th, .methods td { border: 1px solid #dee2e6; padding: 4px 8px; vertical-align: top; }
     .methods th { background: #f8f9fa; }
     .methods { overflow-x: auto; }
+    .app-title { display: inline-block; white-space: normal; line-height: 1.15; font-size: 1.05rem; }
+    .navbar-brand { white-space: normal; margin-right: 1rem; }
+    .navbar .nav-link { padding-left: .6rem; padding-right: .6rem; }
+    /* Unterseiten (Pills): unausgewählt = umrahmte Schaltfläche, ausgewählt = gefüllt */
+    .nav-pills { gap: .5rem; margin: .5rem 0 1rem 0; }
+    .nav-pills .nav-link:not(.active) { border: 1.5px solid #adb5bd; background: #f8f9fa; color: #2c3e50; }
+    .nav-pills .nav-link:not(.active):hover { border-color: #18bc9c; background: #e8f8f4; color: #18bc9c; }
+    .nav-pills .nav-link.active { border: 1.5px solid #2c3e50; font-weight: 600; }
+    /* Tabellen in Abschnitten über die volle Breite (1.1, 1.3, 1.5) */
+    .sim-body table.table, .sim-body .shiny-html-output table { width: 100% !important; }
+    /* 1.3: Statistik- und Testtabelle mit identischen Spaltenbreiten (erste Spalte 35 %, Indizes teilen den Rest) */
+    .tbl-stat table { table-layout: fixed; width: 100% !important; }
+    .tbl-stat table th:first-child, .tbl-stat table td:first-child { width: 35%; }
     .card { margin-bottom: 1rem; }
     .card .form-group { margin-bottom: .25rem; }
-  ")),
+  "))),
 
-  nav_panel("Data", layout_sidebar(sidebar = data_sidebar, fillable = FALSE, data_main)),
+  nav_panel("Übersicht", start_ui()),
 
-  nav_panel("Methods",
-            div(class = "methods", style = "max-width: 1300px; margin: auto; padding: 1rem;",
-                div(class = "alert alert-info",
-                    "Working draft (German). Overview of the candidate methods for extreme quantile regression."),
-                includeMarkdown("content/methods.md"),
-                katex_deps)),
+  # 1 · Echte Daten verstehen: Welche Tail-Eigenschaften soll die Simulation treffen?
+  nav_panel("1 · Daten verstehen", layout_sidebar(sidebar = data_sidebar, fillable = FALSE, data_main)),
 
-  nav_panel("Simulation", sim_ui()),
+  # 2 · Simulation bauen: Ist der DGP finanzmarkttypisch?
+  nav_panel("2 · Simulation bauen", sim_ui_build()),
 
-  nav_panel("Empirical Study",
-            placeholder("Empirical Study", "Coming soon: VaR forecasts and backtests on the index data.")),
+  # 3 · Methoden einstellen: Welche Hyperparameter fixiere ich?
+  nav_panel("3 · Methoden einstellen",
+            navset_pill(
+              nav_panel("3.1 Methoden & Hyperparameter",
+                        div(class = "methods", style = "max-width: 1300px; margin: auto; padding: 1rem;",
+                            div(class = "alert alert-info",
+                                "Working draft (German). Überblick über die Kandidatenmethoden. Hyperparameter-Tabelle: folgt."),
+                            includeMarkdown("content/methods.md"),
+                            katex_deps)),
+              nav_panel("3.2–3.4 Penalisierung", pen_body()),
+              nav_panel("3.5 Schwelle τ₀", thr_body()))),
+
+  # 4 · Methoden vergleichen: Wer ist wann genauer und kalibriert?
+  nav_panel("4 · Methoden vergleichen", sim_ui_compare()),
+
+  # 5 · Verstehen, warum: Lernen die Methoden die richtige Struktur?
+  nav_panel("5 · Verstehen, warum", sim_ui_explain()),
+
+  # 6 · Auf echte Daten anwenden: Hält es ohne Oracle?
+  nav_panel("6 · Echte Daten anwenden",
+            placeholder("6 · Auf echte Daten anwenden – Hält es ohne Oracle?",
+                        "Folgt: Verletzungsraten (Kupiec, Christoffersen), |Loss| mit Normalband, Tick-Loss gegen τ, VaR-Verlauf je Index.")),
+
+  # 7 · Robustheit prüfen: Gilt es in Krisen und über Märkte hinweg?
+  nav_panel("7 · Robustheit", sim_ui_robust()),
 
   nav_spacer(),
   nav_item(tags$a("GitHub", href = "https://github.com/beritvgl/master-dashboard", target = "_blank"))
@@ -258,7 +297,7 @@ server <- function(input, output, session) {
   }
 
   # ---- 1 Overview -------------------------------------------------------------
-  output$tab_overview <- renderTable(OVERVIEW, striped = TRUE, hover = TRUE)
+  output$tab_overview <- renderTable(OVERVIEW, striped = TRUE, hover = TRUE, width = "100%")
 
   # ---- 2 Time series ----------------------------------------------------------
   output$p_ts <- renderPlot({
@@ -266,9 +305,9 @@ server <- function(input, output, session) {
     d <- stack_series(sel(), input$ts_series)
     ggplot(d, aes(date, value)) +
       geom_line(linewidth = 0.25, colour = COL$line) +
-      facet_wrap(vars(index, series), ncol = length(input$ts_series), scales = "free_y") +
+      facet_grid(series ~ index, scales = "free_y") +          # Indizes nebeneinander, Serien untereinander
       labs(x = NULL, y = NULL) + THEME
-  }, height = function() max(280, 200 * n_idx()))
+  }, height = function() max(280, 190 * length(input$ts_series)))
 
   # ---- 3 Summary statistics + tests -------------------------------------------
   stat_split <- reactive({
@@ -279,7 +318,7 @@ server <- function(input, output, session) {
 
   output$tab_stats <- renderTable({
     fmt_stats(sapply(stat_split(), summary_stats))
-  }, striped = TRUE, hover = TRUE, align = "l")
+  }, striped = TRUE, hover = TRUE, align = "l", width = "100%")
 
   output$tests_ui <- renderUI({
     if (!isTRUE(input$tests)) return(NULL)
@@ -290,7 +329,7 @@ server <- function(input, output, session) {
   output$tab_tests <- renderTable({
     m <- sapply(stat_split(), run_tests)
     data.frame(Test = rownames(m), m, check.names = FALSE)
-  }, striped = TRUE, hover = TRUE, align = "l")
+  }, striped = TRUE, hover = TRUE, align = "l", width = "100%")
 
   # ---- 4 ACF / PACF -----------------------------------------------------------
   output$p_acf <- renderPlot({
@@ -306,11 +345,12 @@ server <- function(input, output, session) {
       geom_hline(aes(yintercept =  ci), linetype = 2, colour = COL$ci) +
       geom_hline(aes(yintercept = -ci), linetype = 2, colour = COL$ci) +
       geom_segment(aes(xend = lag, yend = 0), colour = COL$line) +
-      facet_grid(index ~ series + type) +
+      facet_grid(series + type ~ index) +                      # Indizes nebeneinander, Serie × (ACF/PACF) untereinander
       labs(x = "Lag", y = NULL) + THEME
-  }, height = function() max(280, 200 * n_idx()))
+  }, height = function() max(280, 150 * 2 * length(input$acf_series)))
 
   # ---- 5 Tails ----------------------------------------------------------------
+  q_sel <- reactive(as.numeric(input$q))                 # selectInput liefert Text
   tail_list <- reactive({
     req(input$tail_input, input$q)
     d <- sel()
@@ -319,7 +359,7 @@ server <- function(input, output, session) {
     lapply(sp, function(z) {
       ok <- is.finite(z$x)
       x  <- z$x[ok]
-      u  <- unname(quantile(x, input$q))
+      u  <- unname(quantile(x, q_sel()))
       list(x = x, date = z$date[ok], u = u, k = sum(x > u), hb = hill_bc(x))
     })
   })
@@ -347,16 +387,16 @@ server <- function(input, output, session) {
                  `β̂` = sprintf("%.2f", t$hb$beta),
                  check.names = FALSE)
     }))
-  }, striped = TRUE, hover = TRUE, align = "l")
+  }, striped = TRUE, hover = TRUE, align = "l", width = "100%")
 
   output$p_qq <- renderPlot({
     df <- tail_bind(function(t) data.frame(x = t$x))
     ggplot(df, aes(sample = x)) +
       stat_qq(size = 0.5, colour = COL$line) +
       stat_qq_line(colour = COL$accent) +
-      facet_wrap(~index, ncol = n_col(), scales = "free") +
+      facet_wrap(~index, nrow = 1, scales = "free") +
       labs(x = "Normal quantiles", y = x_lab()) + THEME
-  }, height = h_grid())
+  }, height = 320)
 
   output$p_pqq <- renderPlot({
     df <- tail_bind(function(t) pareto_qq_df(t$x))
@@ -364,10 +404,10 @@ server <- function(input, output, session) {
     ggplot(df, aes(theo, emp)) +
       geom_point(size = 0.5, colour = COL$line) +
       geom_vline(data = vl, aes(xintercept = v), linetype = 2, colour = COL$accent) +
-      facet_wrap(~index, ncol = n_col(), scales = "free") +
+      facet_wrap(~index, nrow = 1, scales = "free") +
       labs(x = "−log(j / (n+1))", y = "log X(j)",
            caption = "Linear upper part ⇒ Pareto-type tail; slope ≈ γ. Dashed: chosen u.") + THEME
-  }, height = h_grid())
+  }, height = 320)
 
   output$p_hill <- renderPlot({
     df <- tail_bind(function(t) t$hb$path) |>
@@ -378,9 +418,9 @@ server <- function(input, output, session) {
       geom_vline(data = vl, aes(xintercept = v), linetype = 2, colour = COL$grey) +
       scale_colour_manual(values = c("Hill" = COL$line, "Bias-corrected" = COL$accent)) +
       coord_cartesian(ylim = c(0, 1)) +
-      facet_wrap(~index, ncol = n_col(), scales = "free_x") +
+      facet_wrap(~index, nrow = 1, scales = "free_x") +
       labs(x = "k (number of upper order statistics)", y = "γ̂", colour = NULL) + THEME
-  }, height = h_grid())
+  }, height = 320)
 
   output$p_me <- renderPlot({
     df <- tail_bind(function(t) mean_excess_df(t$x))
@@ -389,47 +429,53 @@ server <- function(input, output, session) {
       geom_ribbon(aes(ymin = me - 1.96 * se, ymax = me + 1.96 * se), fill = COL$ci, alpha = 0.2) +
       geom_line(colour = COL$line) +
       geom_vline(data = vl, aes(xintercept = v), linetype = 2, colour = COL$accent) +
-      facet_wrap(~index, ncol = n_col(), scales = "free") +
+      facet_wrap(~index, nrow = 1, scales = "free") +
       labs(x = "Threshold u", y = "Mean excess e(u)",
            caption = "Approx. linear above u ⇒ GPD plausible; positive slope ⇒ ξ > 0.") + THEME
-  }, height = h_grid())
+  }, height = 320)
 
   output$p_exi <- renderPlot({
     df <- tail_bind(function(t) exi_df(t$x))
     ggplot(df, aes(q, theta)) +
       geom_hline(yintercept = 1, colour = COL$grey) +
       geom_line(colour = COL$line) + geom_point(size = 0.8, colour = COL$line) +
-      geom_vline(xintercept = input$q, linetype = 2, colour = COL$accent) +
+      geom_vline(xintercept = q_sel(), linetype = 2, colour = COL$accent) +
       coord_cartesian(ylim = c(0, 1.05)) +
-      facet_wrap(~index, ncol = n_col()) +
+      facet_wrap(~index, nrow = 1) +
       labs(x = "Threshold quantile", y = "θ̂",
            caption = "θ = 1: no clustering of extremes; θ < 1: extremes occur in clusters (mean cluster size 1/θ).") + THEME
-  }, height = h_grid())
+  }, height = 320)
 
   roll_list <- reactive({
     req(input$exc_win, input$q)
-    lapply(tail_list(), function(t) roll_gpd(t$x, t$date, input$q, input$exc_win))
+    lapply(tail_list(), function(t) roll_gpd(t$x, t$date, q_sel(), input$exc_win))
   })
 
+  # 1.11: eine Grafik, Indizes nebeneinander, darunter untereinander: Verluste mit Exceedances, σ, ξ, θ (gemeinsame Zeitachse)
   output$p_exc_par <- renderPlot({
+    P <- c("Verlust L (rot: über u)", "Scale σ", "Shape ξ", "Extremal index θ")
+    L  <- tail_bind(function(t) data.frame(date = t$date, x = t$x, exc = t$x > t$u))
+    L$par <- factor(P[1], levels = P)
+    vl <- vlines(function(t) t$u); vl$par <- factor(P[1], levels = P)
     df <- bind_idx(roll_list(), function(r) r)
-    shiny::validate(shiny::need(!is.null(df) && nrow(df) > 0,
-                                "Too few exceedances per window: lower the threshold quantile q, enlarge the window or widen the period."))
-    df$index <- factor(df$index, levels = input$idx)
-    P <- c("Scale σ", "Shape ξ", "Extremal index θ")
-    long <- rbind(
-      data.frame(index = df$index, date = df$date, par = P[1], value = df$scale,
-                 lo = df$scale - 1.96 * df$se_scale, hi = df$scale + 1.96 * df$se_scale),
-      data.frame(index = df$index, date = df$date, par = P[2], value = df$shape,
-                 lo = df$shape - 1.96 * df$se_shape, hi = df$shape + 1.96 * df$se_shape),
-      data.frame(index = df$index, date = df$date, par = P[3], value = df$theta, lo = NA_real_, hi = NA_real_))
-    long$par <- factor(long$par, levels = P)
-    ggplot(long, aes(date, value)) +
-      geom_ribbon(aes(ymin = lo, ymax = hi), fill = COL$ci, alpha = 0.2, na.rm = TRUE) +
-      geom_line(colour = COL$line, na.rm = TRUE) +
-      facet_grid(par ~ index, scales = "free_y") +       # Parameter untereinander, je Index eine Spalte
-      labs(x = NULL, y = NULL) + THEME
-  }, height = 640)
+    long <- NULL
+    if (!is.null(df) && nrow(df) > 0) {
+      df$index <- factor(df$index, levels = input$idx)
+      long <- rbind(
+        data.frame(index = df$index, date = df$date, par = P[2], value = df$scale, lo = df$scale - 1.96 * df$se_scale, hi = df$scale + 1.96 * df$se_scale),
+        data.frame(index = df$index, date = df$date, par = P[3], value = df$shape, lo = df$shape - 1.96 * df$se_shape, hi = df$shape + 1.96 * df$se_shape),
+        data.frame(index = df$index, date = df$date, par = P[4], value = df$theta, lo = NA_real_, hi = NA_real_))
+      long$par <- factor(long$par, levels = P)
+    }
+    p <- ggplot(L, aes(date, x)) +
+      geom_line(linewidth = 0.2, colour = COL$grey) +
+      geom_point(data = subset(L, exc), size = 0.6, colour = COL$accent) +
+      geom_hline(data = vl, aes(yintercept = v), linetype = 2, colour = COL$line)
+    if (!is.null(long)) p <- p +
+      geom_ribbon(data = long, aes(date, value, ymin = lo, ymax = hi), fill = COL$ci, alpha = 0.2, na.rm = TRUE) +
+      geom_line(data = long, aes(date, value), colour = COL$line, na.rm = TRUE)
+    p + facet_grid(par ~ index, scales = "free_y") + labs(x = NULL, y = NULL) + THEME
+  }, height = 780)
 
   output$exc_interp <- renderUI({
     rl <- roll_list(); items <- list()
@@ -459,17 +505,6 @@ server <- function(input, output, session) {
     if (!length(items)) return(p("Not enough exceedances per window (see note above the plot)."))
     tags$ul(items)
   })
-
-  output$p_exc <- renderPlot({
-    df <- tail_bind(function(t) data.frame(date = t$date, x = t$x, exc = t$x > t$u))
-    vl <- vlines(function(t) t$u)
-    ggplot(df, aes(date, x)) +
-      geom_line(linewidth = 0.2, colour = COL$grey) +
-      geom_point(data = subset(df, exc), size = 0.6, colour = COL$accent) +
-      geom_hline(data = vl, aes(yintercept = v), linetype = 2, colour = COL$line) +
-      facet_wrap(~index, ncol = 1, scales = "free_y") +
-      labs(x = NULL, y = x_lab()) + THEME
-  }, height = function() max(260, 200 * n_idx()))
 }
 
 shinyApp(ui, server)

@@ -1,12 +1,14 @@
 # =============================================================================
-#  ANLEITUNG: master-dashboard (Shinylive-App auf GitHub Pages)
+#  ANLEITUNG: master-dashboard (Shinylive-App auf GitHub Pages)      Stand: 07.12.2026
 # =============================================================================
 #  NICHT komplett sourcen! Zeilen einzeln ausführen (Cmd + Enter).
 #  Alle Blöcke sind in if (FALSE) { } gepackt, damit nichts aus Versehen läuft.
 #
 #  Wo wird was ausgeführt?
 #    [R]        = RStudio-Konsole (bzw. Cmd + Enter in dieser Datei)
-#    [Terminal] = RStudio -> Tab "Terminal" (startet im Projektordner)
+#    [Terminal] = RStudio -> Tab "Terminal" (neben "Console") ODER Mac-Terminal.
+#                 !! git-Befehle NIE in der R-Konsole: dort kann git nicht nach
+#                 !! Zugangsdaten fragen ("terminal prompts disabled").
 #    [Browser]  = github.com
 #    [RStudio]  = Klicken in der RStudio-Oberfläche
 #
@@ -18,8 +20,8 @@
 #
 #  Aufbau dieser Datei:
 #    0) Überblick: app/ vs. docs/ + Workflow
-#    A) TÄGLICH   : 1 Öffnen · 2 Ergebnisse aktualisieren · 3 Arbeiten/Testen
-#                   4 Bauen · 5 Hochladen · 6 Online prüfen
+#    A) TÄGLICH   : 1 Öffnen · 2 Ergebnisse aktualisieren (Daten, Simulation)
+#                   3 Arbeiten/Testen · 4 Bauen · 5 Hochladen · 6 Online prüfen
 #    B) ERWEITERN + TROUBLESHOOTING
 #    C) EINMALIG  : Rechner/GitHub · Projekt · Makevars · Pages   (alles erledigt)
 # =============================================================================
@@ -31,27 +33,39 @@
 #
 #  Ordner          Vergleich LaTeX     Wer bearbeitet?
 #  -----------     ---------------     -----------------------------------------
-#  app/            .tex  (Quelle)      DU  – app.R, helpers.R, data/, content/
+#  app/            .tex  (Quelle)      DU  – app.R, sim_tab.R, helpers.R, data/, content/
 #  docs/           .pdf  (fertig)      NUR shinylive::export() – nie von Hand!
-#  scripts/        –                   DU  – packages.R, 02_prepare_data.R, ...
+#  scripts/        –                   DU  – packages.R, 02_prepare_data.R,
+#                                            03_simulation.R, ...
 #  R/              –                   DU  – methods.R (Funktionen)
+#
+#  Wichtige Dateien
+#    app/app.R                 Hauptdatei der App (bindet sim_tab.R ein)
+#    app/sim_tab.R             Tab "Simulation" (liest app/data/simulation.rds)
+#    scripts/03_simulation.R   Simulationsexperiment, läuft NUR lokal (rechenintensiv)
+#    app/data/simulation.rds   Ergebnis der Simulation (das liest die App)
+#    scripts/simulation_raw.csv  Rohergebnisse je Wiederholung (nur lokal nötig)
 #
 #  shinylive::export("app", "docs") "kompiliert" app/ zu einer fertigen
 #  Website in docs/. GitHub Pages zeigt genau docs/ an.
 #
 #  WORKFLOW
 #  --------
-#  1. ARBEITEN    app/app.R bearbeiten
+#  1. RECHNEN     (nur bei neuen Daten/Simulation, lokal, siehe A2)
+#                 └─ schreibt app/data/*.rds
+#
+#  2. ARBEITEN    app/app.R, app/sim_tab.R bearbeiten
 #                 └─ testen:  shiny::runApp("app")          (lokal, schnell)
 #
-#  2. BAUEN       shinylive::export("app", "docs")           (app/ → docs/)
+#  3. BAUEN       shinylive::export("app", "docs")           (app/ → docs/)
 #                 └─ optional testen: httpuv::runStaticServer("docs")
 #
-#  3. HOCHLADEN   Commit + Push                              (alles → GitHub)
+#  4. HOCHLADEN   Commit + Push                              (alles → GitHub)
 #
-#  4. ONLINE      GitHub Pages zeigt docs/ als Website an
+#  5. ONLINE      GitHub Pages zeigt docs/ als Website an
 #
-#  !! Schritt 2 vergessen = Website zeigt alten Stand, auch wenn app/ neu ist !!
+#  !! Bauen vergessen = Website zeigt alten Stand, auch wenn app/ neu ist !!
+#  !! Die App rechnet NIE selbst: Simulation + Daten immer vorher lokal erzeugen !!
 # =============================================================================
 
 
@@ -81,10 +95,11 @@ if (FALSE) {
 # -----------------------------------------------------------------------------
 if (FALSE) {
 
-  # [R] Indexdaten + GARCH-Residuen für den Tab "Data" neu erzeugen
-  #     (lädt von Yahoo, schreibt app/data/indices.rds; Zeitraum oben im Skript)
+  # --- A2a) Indexdaten + GARCH-Residuen für den Tab "Data" ------------------
+  # [R] lädt von Yahoo, schreibt app/data/indices.rds; Zeitraum oben im Skript
   source("scripts/02_prepare_data.R")
 
+  # --- A2b) Backtest-Ergebnisse (Tab "Ergebnisse") --------------------------
   # Variante A: Rechnen im Projekt "Masterarbeit" (empfohlen)
   #   1. [RStudio] Masterarbeit öffnen, Rechenskript laufen lassen,
   #                Ergebnis als results.rds speichern
@@ -100,6 +115,31 @@ if (FALSE) {
   res <- readRDS("app/results.rds")
   str(res)                          # Spalten: index, method, date, loss, VaR, tau
   dplyr::count(res, index, method)
+
+  # --- A2c) Simulation (Tab "Simulation") -----------------------------------
+  # Immer in DIESER Reihenfolge, nie gleich mit 100 Wiederholungen starten:
+  #
+  # 1. [R] Nur DGP-Validierung (schnell, ~1-2 Min.): prüft sd, ξ, θ, Oracle-Raten
+  #        Endet absichtlich mit "Error: ONLY_VALIDATE: fertig" – das ist normal.
+  Sys.setenv(ONLY_VALIDATE = 1); source("scripts/03_simulation.R")
+  Sys.unsetenv("ONLY_VALIDATE")
+  #
+  # 2. [R] Kurztest mit 5 Wiederholungen (ab 5 gibt es Konfidenzintervalle).
+  #        Meldungen "Zelle ...: Fehler" im Log lesen: eine Methode ist dann
+  #        abgestürzt und fehlt in den Plots.
+  Sys.setenv(N_REP = 100); source("scripts/03_simulation.R")
+  shiny::runApp("app")              # Tab "Simulation" ansehen
+  #
+  # 3. Erst wenn 2. sauber ist: Vollauf mit 100 Wiederholungen IM HINTERGRUND
+  #    [Terminal] (Mac-Terminal oder RStudio-Terminal, im Projektordner):
+  #       N_REP=100 CORES=3 nohup Rscript scripts/03_simulation.R > scripts/sim_log.txt 2>&1 &
+  #       tail -f scripts/sim_log.txt        # Fortschritt ansehen (Stop: Ctrl + C)
+  #       pkill -f 03_simulation.R           # Lauf abbrechen
+  #    Der Rechner darf in der Zeit nicht schlafen (Systemeinstellungen -> Energie).
+  #    Ergebnis: app/data/simulation.rds (wird erst am Ende geschrieben!)
+  #
+  # Optional: EQRN mit aufnehmen (braucht torch):  USE_EQRN=1 vor den Befehl setzen.
+  # Nach einer Änderung an Parametern/DGPs immer wieder bei 1. beginnen.
 }
 
 
@@ -108,7 +148,7 @@ if (FALSE) {
 # -----------------------------------------------------------------------------
 if (FALSE) {
 
-  # [RStudio] app/app.R öffnen und bearbeiten
+  # [RStudio] app/app.R bzw. app/sim_tab.R öffnen und bearbeiten
 
   # [R] App starten (öffnet Fenster/Browser; Stop: rotes Stop-Schild oder Esc)
   shiny::runApp("app")
@@ -146,13 +186,18 @@ if (FALSE) {
 #  EINE der beiden Varianten:
 #
 #  [RStudio] Git-Tab -> alle Dateien anhaken -> "Commit"
-#            -> Nachricht (z. B. "Update Ergebnisse DAX") -> "Commit"
+#            -> Nachricht (z. B. "Update Simulation") -> "Commit"
 #            -> "Push" (grüner Pfeil)
 #
-#  [Terminal]
+#  [Terminal]  (NICHT die R-Konsole!)
+#    cd ~/RProjects/master-dashboard
 #    git add .
-#    git commit -m "Update Ergebnisse"
+#    git commit -m "Update Simulation"
 #    git push
+#
+#  Schlägt der Push mit Auth-Fehler fehl -> B2 "Push abgelehnt".
+#  Was NICHT ins Repo soll (öffentlich!): scripts/simulation_raw.csv und
+#  scripts/sim_log.txt, falls groß oder unerwünscht -> in .gitignore eintragen.
 
 
 # -----------------------------------------------------------------------------
@@ -173,12 +218,19 @@ if (FALSE) {
 # -----------------------------------------------------------------------------
 #  Neue Methode : Funktion in R/methods.R + Eintrag in METHODS-Liste
 #                 -> A2 -> A3 -> A4 -> A5
+#  Neue Simulationsmethode: in scripts/03_simulation.R eine m_xxx()-Funktion
+#                 (liefert Q, xi, sc und optional pred(F, tau)) + add(...) in
+#                 run_rep() + Farbe in PAL_M (app/sim_tab.R)  -> A2c -> A4 -> A5
 #  Neuer Index  : in INDICES in scripts/01_compute.R ergänzen
 #                 -> A2 -> A3 -> A4 -> A5
 #  Neues Paket  : in scripts/packages.R in passende Liste eintragen
 #                 -> [R] source("scripts/packages.R")
 #                 Für die APP nur webR-fähige Pakete! Prüfen mit:
 #                 "paket" %in% rownames(available.packages(repos = "https://repo.r-wasm.org/"))
+#                 Die SIMULATION (scripts/03_simulation.R) läuft lokal und darf
+#                 beliebige Pakete nutzen (rugarch, grf, evgam, glmnet, quantreg,
+#                 rpart, ...). Die App liest nur die fertige simulation.rds
+#                 und braucht dafür nur ggplot2/bslib/shiny.
 #
 #  Wann source("scripts/packages.R")?
 #    - neues Paket eingetragen
@@ -198,12 +250,31 @@ if (FALSE) {
 #  Konsole zeigt "Browse[1]>" /       -> Debug-Modus: Q + Enter
 #   "Called from: ..."
 #  "there is no package called ..."  -> [R] source("scripts/packages.R")
+#                                        oder gezielt install.packages("evgam")
+#  Tab "Simulation" leer /            -> app/data/simulation.rds fehlt: A2c.
+#   "Noch keine Ergebnisse"              Nach dem Lauf App neu starten / neu bauen.
+#  Simulation: Ratios/Intervalle fehlen -> N_REP < 5 (Bootstrap braucht >= 5).
+#  Simulation: Methode fehlt im Plot   -> im Log nach "Zelle ... Methode: Fehler" suchen.
+#  evgam-Warnung "Hessian not          -> harmlos, solange Ergebnisse kommen.
+#   numerically positive definite"
+#  "unused argument (need(...))"       -> eigene Funktion "validate" überdeckt
+#                                        shiny::validate; nicht so benennen.
 #  Kompilierfehler                    -> ~/.R/Makevars prüfen (C3)
 #   ("C++ standard too old",
 #    "unique_lock requires template")
-#  Push abgelehnt / Auth-Fehler       -> Token abgelaufen:
-#                                        usethis::create_github_token()
-#                                        gitcreds::gitcreds_set()
+#
+#  Push abgelehnt / "Invalid username or token" / "Authentication failed"
+#                                     -> Token abgelaufen oder ungültig.
+#                                        1. [R]  usethis::create_github_token()
+#                                           (Browser: Token erzeugen, kopieren;
+#                                            Scopes: repo, workflow, user, gist)
+#                                        2. [R]  gitcreds::gitcreds_set()
+#                                           (neuen Token einfügen; ersetzt den alten)
+#                                        3. [R]  usethis::git_sitrep()  (Check)
+#                                        4. [Terminal]  git push
+#  "could not read Username ...       -> git push wurde in der R-KONSOLE ausgeführt.
+#   terminal prompts disabled"           Stattdessen RStudio-Tab "Terminal" nutzen
+#                                        (oder RStudio-Git-Tab -> Push).
 #  Token versehentlich geteilt        -> SOFORT widerrufen:
 #                                        github.com -> Settings -> Developer settings
 #                                        -> Personal access tokens -> Delete
@@ -214,7 +285,7 @@ if (FALSE) {
 
 
 # =============================================================================
-#  C) EINMALIG (alles erledigt ✓ – nur zum Nachschlagen / neuer Rechner)
+#  C) EINMALIG  (alles erledigt ✓ – nur zum Nachschlagen / neuer Rechner)
 # =============================================================================
 
 # -----------------------------------------------------------------------------
@@ -285,6 +356,8 @@ if (FALSE) {
   #     .quarto
   #     renv/library
   #     data/raw/
+  #     scripts/simulation_raw.csv
+  #     scripts/sim_log.txt
   usethis::edit_file(".gitignore")
 
   # [R] ALLE Pakete installieren (vorher C3 erledigen!)

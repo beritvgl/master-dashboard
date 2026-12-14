@@ -1,12 +1,14 @@
 # =============================================================================
-#  sim_tab.R – Tab "Simulation" (UI + Server), Version 2
+#  sim_tab.R – Seiten 2, 3 (Penalisierung), 4, 5, 7 (UI + Server), Version 3
 #  Liest data/simulation.rds (erzeugt von scripts/03_simulation.R). Nur ggplot2 / Base-R -> Shinylive-tauglich.
-#  Aufbau: Pills "Setup & Validierung" | "T1 · intern" | "T2 · extern".
+#  Aufbau: siehe "# ---- UI" (Seiten nach den Schritten der Übersicht).
 #  In T1/T2: Abschnitte als Zeilen, Varianten (DGP bzw. Korrelationsfall) nebeneinander.
 #  Einbindung in app.R: siehe Kommentar ganz unten.
 # =============================================================================
 
 SIM <- tryCatch(readRDS("data/simulation.rds"), error = function(e) NULL)
+PEN <- tryCatch(readRDS("data/penalty.rds"), error = function(e) NULL)
+THR <- tryCatch(readRDS("data/threshold.rds"), error = function(e) NULL)
 
 PAL_M <- c(Oracle = "#000000", "GPD" = "#999999", "GARCH-EVT" = "#0072B2", "GARCH-EVT-L1" = "#56B4E9",
            "EXQAR" = "#E69F00", "EGAM (F_int)" = "#B8860B", "EGAM (F_int+F_ext)" = "#6A3D9A",
@@ -119,44 +121,109 @@ eq_html <- function(tab, key, g) {
   div(class = "sim-eq", lapply(eqs, D), p(HTML(qq)), div(class = "sim-test", HTML(paste0("<b>Was wird getestet:</b> ", tt))))
 }
 
+
+# ---- Penalisierung: sqrt(MISE) in Abhängigkeit von der Strafe -----------------------
+pen_body <- function() {
+  if (is.null(PEN)) return(div(class = "p-3", p(class = "text-muted",
+                                                "Noch keine Ergebnisse. Lokal ausführen: PEN_REP=30 Rscript scripts/04_penalty.R, danach App neu starten/exportieren.")))
+  tagList(
+    div(class = "sim-ctl", layout_columns(col_widths = c(3, 9), fill = FALSE,
+                                          selectInput("pen_tau", "Quantilniveau τ", setNames(PEN$cfg$taus, paste0(100 * PEN$cfg$taus, " %")), selected = PEN$cfg$taus[2]),
+                                          p(class = "sim-read", sprintf("%d Wiederholungen je Zelle · Fehlermaß √(mittlerer quadrierter Fehler des log-Quantils gegen den Oracle-VaR) ≈ √MISE · Band: 95 %%-Intervall über die Wiederholungen · gestrichelte Linien: Methoden ohne Strafe sowie die anderen Methoden in Standardeinstellung (ERF λ = 1, L1 lambda.min, EGAM „ts“).", PEN$cfg$n_rep)))),
+    sec("3.2", "#009E73", "ERF-Formstrafe λ – Hilft die Strafe auf ξ?",
+        plotOutput("pen_erf", height = "340px"),
+        p(class = "sim-read", "λ = 0: ungestraft (lokales ξ je Bin). Großes λ: ξ praktisch konstant (globaler Fit). Skala: Mittel der negativen Log-Likelihood je Exceedance."),
+        deut("pen_d_erf")),
+    sec("3.3", "#56B4E9", "L1-Pfad – Wie viel Regularisierung brauchen die Kovariaten?",
+        plotOutput("pen_l1", height = "340px"),
+        p(class = "sim-read", "Links: starke Strafe (alle Koeffizienten 0, entspricht GARCH-EVT mit Normierung), rechts: schwache Strafe. Dreieck = lambda.min, Raute = lambda.1se (Mittel der Kreuzvalidierung)."),
+        deut("pen_d_l1")),
+    sec("3.4", "#B8860B", "EGAM-ξ-Modell – Trägt ein variables ξ etwas bei?",
+        plotOutput("pen_egam", height = "340px"),
+        p(class = "sim-read", "Konstant = ξ ohne Kovariate (stärkste Strafe), \"ts\" = Smooth, den REML auf konstant zurückschrumpfen darf, \"tp\" = Smooth mit unbestraftem linearem Anteil."),
+        deut("pen_d_egam"))
+  )
+}
+
+
+# ---- Schwelle tau0 (Schritt 3.5) ---------------------------------------------------------
+PAL_B <- c("GPD" = "#999999", "GARCH-EVT" = "#0072B2", "GARCH-EVT-L1" = "#56B4E9", "EXQAR" = "#E69F00", "EGAM" = "#6A3D9A", "ERF" = "#D55E00")
+thr_body <- function() {
+  if (is.null(THR)) return(div(class = "p-3", p(class = "text-muted",
+                                                "Noch keine Ergebnisse. Lokal ausführen: THR_REP=30 Rscript scripts/05_threshold.R, danach App neu starten/exportieren.")))
+  tagList(
+    div(class = "sim-ctl", layout_columns(col_widths = c(3, 9), fill = FALSE,
+                                          selectInput("thr_tau", "Quantilniveau τ", setNames(THR$cfg$taus, paste0(100 * THR$cfg$taus, " %")), selected = THR$cfg$taus[2]),
+                                          p(class = "sim-read", sprintf("%d Wiederholungen je Zelle · x: Schwellenniveau τ₀ (bei GPD/GARCH-EVT: Quantil der Verluste bzw. Residuen, bei EXQAR/ERF/EGAM: Quantil der Regression) · Fehlermaß √(mittlerer quadrierter log-Quantil-Fehler zum Oracle) · Band: 95 %%-Intervall. Hauptlauf: τ₀ = 0,8 für alle Methoden.", THR$cfg$n_rep)))),
+    sec("3.5", "#7F8C8D", "Schwelle τ₀ – Wie robust ist das Ergebnis gegen die Schwellenwahl?",
+        plotOutput("thr_plot", height = "360px"),
+        p(class = "sim-read", "Niedrige Schwelle: mehr Exceedances, aber Bias (GPD gilt nur asymptotisch). Hohe Schwelle: weniger Bias, aber größere Varianz. Der günstigste Wert je Methode zeigt, ob 0,8 als gemeinsame Schwelle fair ist."),
+        deut("thr_d")))
+}
+
 # ---- UI ---------------------------------------------------------------------------
-ctl_bar <- function(tab, extra = NULL) {
+# Seitenstruktur (Schritte der Übersicht):
+#   2 · Simulation bauen        -> sim_ui_build()     Versuchsaufbau & Validierung | T1 · DGP | T2 · DGP
+#   3 · Methoden einstellen     -> pen_body()         (Rest in app.R: Methoden, Schwelle)
+#   4 · Methoden vergleichen    -> sim_ui_compare()   T1 | T2: Genauigkeit, Zeitverlauf, Kalibrierung
+#   5 · Verstehen, warum        -> sim_ui_explain()   T1 | T2: Wichtigkeit, Effekt, gelernte Struktur
+#   7 · Robustheit prüfen       -> sim_ui_robust()
+need_sim <- function(title) div(class = "p-4", h3(title),
+                                p(class = "text-muted", "Noch keine Ergebnisse. Lokal ausführen: source(\"scripts/03_simulation.R\"), danach die App neu exportieren."))
+
+ctl_bar <- function(tab, extra = NULL) {          # Steuerleiste der Vergleichsseite (Schritt 4)
   div(class = "sim-ctl",
       layout_columns(col_widths = c(2, 5, 2, 3), fill = FALSE,
                      selectInput(paste0(tab, "_tau"), "Quantilniveau τ", setNames(SIM$cfg$taus, paste0(100 * SIM$cfg$taus, " %")), selected = SIM$cfg$taus[2]),
                      checkboxGroupInput(paste0(tab, "_m"), "Methoden", METH[[tab]], selected = intersect(DEF[[tab]], METH[[tab]]), inline = TRUE),
                      radioButtons(paste0(tab, "_ref"), "Referenz", c("Unbedingte GPD" = "GPD", "GARCH-EVT" = "GARCH-EVT"), selected = "GPD"),
-                     div(extra, selectInput(paste0(tab, "_imp"), "Methode für Interpretierbarkeit", IMP_M[[tab]], selected = IMP_M[[tab]][1]))))
+                     div(extra)))
 }
 
-tab_body <- function(tab) {
+build_body <- function(tab) {                      # Schritt 2: DGP und Kovariaten je Variante
+  t2 <- tab == "t2"
+  tagList(
+    sec("2.3", "#6c757d", "Datenerzeugender Prozess – Was wird in dieser Variante getestet?", cols3(tab, function(k) uiOutput(oid("eq", tab, k)))),
+    if (t2) sec("2.4", "#8E44AD", "Kovariaten-Korrelation – Wie stark hängen relevante, Köder- und Rauschvariablen zusammen?",
+                cols3(tab, function(k) tagList(plotOutput(oid("corr", tab, k), height = "230px"), plotOutput(oid("roll", tab, k), height = "170px"))),
+                p(class = "sim-read", "Oben: empirische Korrelation von X1–X8 im Training bzw. im Testfenster (eine Wiederholung). Unten: gleitende Korrelation X1–X2 (Fenster 100); gestrichelt: Trainingsende."),
+                deut(paste0("d_", tab, "_corr"))))
+}
+
+compare_body <- function(tab) {                    # Schritt 4: Wer ist genauer und kalibriert?
   t2 <- tab == "t2"
   tagList(
     ctl_bar(tab, if (t2) radioButtons("t2_g", "Einfluss-Funktion g", c("linear" = "lin", "Schwelle" = "thr"), selected = "lin", inline = TRUE)),
     p(class = "sim-read", "Ratio = Wurzel-MSE des log-Quantils relativ zur gewählten Referenz (< 1 = besser). „vorn“ = 95-%-Bootstrap-Intervall komplett unter 1, „hinten“ = komplett über 1."),
-    sec("1", "#6c757d", "Datenerzeugender Prozess und Testziel", cols3(tab, function(k) uiOutput(oid("eq", tab, k)))),
-    if (t2) sec("2", "#8E44AD", "Kovariaten: Korrelationsstruktur",
-                cols3(tab, function(k) tagList(plotOutput(oid("corr", tab, k), height = "230px"), plotOutput(oid("roll", tab, k), height = "170px"))),
-                p(class = "sim-read", "Oben: empirische Korrelation von X1–X8 im Training bzw. im Testfenster (eine Wiederholung). Unten: gleitende Korrelation X1–X2 (Fenster 100, DCC-ähnlich); gestrichelt: Trainingsende."),
-                deut(paste0("d_", tab, "_corr"))),
-    sec(if (t2) "3" else "2", "#2980B9", "Zeitverlauf: VaR mit Exceedances, GPD-Skala σ, Formparameter ξ",
-        cols3(tab, function(k) plotOutput(oid("line", tab, k), height = "560px")),
-        p(class = "sim-read", "Hellblau: Verlust L; rote Punkte: Verluste über dem wahren (Oracle-)VaR; gestrichelt: unbedingte GPD. σ, ξ gelten für die GPD über dem bedingten 90-%-Quantil. ",
-          "Bei Regime-DGP C sind Oracle-σ und -ξ nur näherungsweise definiert (inverse Hazard-Rate der Mischverteilung)."),
-        deut(paste0("d_", tab, "_line"))),
-    sec(if (t2) "4" else "3", "#16A085", "Genauigkeit gegenüber der Referenz",
+    sec("4.1", "#16A085", "Genauigkeit – Wer liegt näher am wahren VaR als die Referenz?",
         cols3(tab, function(k) tagList(plotOutput(oid("acc", tab, k), height = "300px"), tableOutput(oid("acct", tab, k)))),
         deut(paste0("d_", tab, "_acc"))),
-    sec(if (t2) "5" else "4", "#C0392B", "Kalibrierung",
+    sec("4.2", "#2980B9", "Zeitverlauf – Folgt die Methode dem wahren Risiko (VaR, σ, ξ)?",
+        cols3(tab, function(k) plotOutput(oid("line", tab, k), height = "560px")),
+        p(class = "sim-read", "Hellblau: Verlust L; rote Punkte: Verluste über dem wahren (Oracle-)VaR; gestrichelt: unbedingte GPD. σ, ξ gelten für die GPD über dem bedingten 80-%-Quantil (gemeinsame Schwelle τ₀ aller Methoden). ",
+          "Oracle-σ und -ξ (schwarz) = ML-Fit einer GPD an die wahren Exceedances über dem bedingten 80-%-Quantil, also pre-asymptotisch: bei t₄ ≈ 0,12 statt 1/ν = 0,25. Bei Regime-DGP C nur näherungsweise (inverse Hazard-Rate der Mischverteilung)."),
+        deut(paste0("d_", tab, "_line"))),
+    sec("4.3", "#C0392B", "Kalibrierung – Stimmt die Überschreitungsquote?",
         cols3(tab, function(k) plotOutput(oid("cal", tab, k), height = "300px")),
         p(class = "sim-read", "Punkt = mittlere Verletzungsrate; gestrichelt = nominal. Gefüllt: höchstens 10 % der Wiederholungen lehnen den Christoffersen-CC-Test ab; leer: mehr."),
-        deut(paste0("d_", tab, "_cal"))),
-    sec(if (t2) "6" else "5", "#D35400", "Interpretierbarkeit: was hat die Methode gelernt?",
-        h6("Permutations-Importance (Anstieg des log-Quantil-RMSE zum Oracle)"),
+        deut(paste0("d_", tab, "_cal")))
+  )
+}
+
+explain_body <- function(tab) {                    # Schritt 5: Warum funktioniert es?
+  t2 <- tab == "t2"
+  tagList(
+    div(class = "sim-ctl", layout_columns(col_widths = c(4, 4, 4), fill = FALSE,
+                                          selectInput(paste0(tab, "_imp"), "Methode für Interpretierbarkeit", IMP_M[[tab]], selected = IMP_M[[tab]][1]),
+                                          if (t2) radioButtons("t2_g5", "Einfluss-Funktion g", c("linear" = "lin", "Schwelle" = "thr"), selected = "lin", inline = TRUE),
+                                          p(class = "sim-read", "Die Auswahl der Methoden im Effekt-Plot stammt aus Schritt 4 (gleiche Reiter-Variante)."))),
+    sec("5.1", "#D35400", "Wichtigkeit – Welche Kovariaten nutzt die Methode?",
         cols3(tab, function(k) plotOutput(oid("imp", tab, k), height = "300px")),
-        if (t2) tagList(h6("Effekt-Rekonstruktion: Einfluss von X1 auf das log-Quantil (zentriert) vs. Wahrheit"),
-                        cols3(tab, function(k) plotOutput(oid("eff", tab, k), height = "260px"))),
-        h6("Spezialchecks"),
+        p(class = "sim-read", "Permutations-Importance: Anstieg des log-Quantil-RMSE zum Oracle, wenn die Variable vermischt wird.")),
+    if (t2) sec("5.2", "#D35400", "Effekt – Wird der wahre Einfluss von X1 rekonstruiert?",
+                cols3(tab, function(k) plotOutput(oid("eff", tab, k), height = "260px")),
+                p(class = "sim-read", "Einfluss von X1 auf das log-Quantil (zentriert) gegen die Wahrheit.")),
+    sec("5.3", "#D35400", "Gelernte Struktur – Wie sehen Parameter, Auswahl und Regeln aus?",
         cols3(tab, function(k) tagList(
           p(class = "sim-read", "GARCH-EVT: geschätzte Parameter (Mittel ± Sd) vs. Wahrheit"), tableOutput(oid("gpar", tab, k)),
           if (t2) tagList(p(class = "sim-read", "GARCH-EVT-L1: Koeffizienten (Mittel ± Sd) vs. wahres g"), plotOutput(oid("l1", tab, k), height = "230px")),
@@ -167,34 +234,143 @@ tab_body <- function(tab) {
   )
 }
 
-sim_ui <- function() {
-  if (is.null(SIM))
-    return(div(class = "p-4", h3("Simulation"),
-               p(class = "text-muted", "Noch keine Ergebnisse. Lokal ausführen: source(\"scripts/03_simulation.R\"), danach die App neu exportieren.")))
+sim_ui_build <- function() {                       # 2 · Simulation bauen
+  if (is.null(SIM)) return(need_sim("2 · Simulation bauen"))
+  navset_pill(
+    nav_panel("Versuchsaufbau & Validierung",
+              sec("2.1", "#6c757d", "Versuchsaufbau – Welche Methode sieht welche Information?", tableOutput("sim_design"), p(class = "sim-read", textOutput("sim_meta", inline = TRUE))),
+              sec("2.2", "#2980B9", "Kovariaten – Was ist intern (F_int), was extern (F_ext)?",
+                  tableOutput("sim_cov"),
+                  p(class = "sim-read", "F_int gibt es in T1 und T2. F_ext gibt es nur in T2 (16 simulierte Variablen, nicht aus den Verlusten berechnet). ",
+                    "Der T2-Vergleich zeigt, ob F_ext über die eigene Verlusthistorie hinaus etwas bringt.")),
+              sec("2.5", "#8E44AD", "DGP-Validierung – Treffen die simulierten Daten die Tail-Eigenschaften der echten Daten?", tableOutput("sim_valid"), deut("sim_d_valid"))),
+    nav_panel("T1 · DGP (interne Information)", build_body("t1")),
+    nav_panel("T2 · DGP (+ externe Kovariaten)", build_body("t2")))
+}
+
+sim_ui_compare <- function() {                     # 4 · Methoden vergleichen
+  if (is.null(SIM)) return(need_sim("4 · Methoden vergleichen"))
+  navset_pill(nav_panel("T1 · interne Information", compare_body("t1")), nav_panel("T2 · + externe Kovariaten", compare_body("t2")))
+}
+
+sim_ui_explain <- function() {                     # 5 · Verstehen, warum
+  if (is.null(SIM)) return(need_sim("5 · Verstehen, warum"))
+  navset_pill(nav_panel("T1 · interne Information", explain_body("t1")), nav_panel("T2 · + externe Kovariaten", explain_body("t2")))
+}
+
+sim_ui_robust <- function() {                      # 7 · Robustheit prüfen (Simulationsteil)
+  if (is.null(SIM)) return(need_sim("7 · Robustheit prüfen"))
   tagList(
-    tags$style(HTML(SIM_CSS)),
-    navset_pill(
-      nav_panel("Setup & Validierung",
-                sec("0", "#6c757d", "Versuchsaufbau", tableOutput("sim_design"), p(class = "sim-read", textOutput("sim_meta", inline = TRUE))),
-                sec("1", "#2980B9", "Kovariaten: intern (F_int) und extern (F_ext)",
-                    tableOutput("sim_cov"),
-                    p(class = "sim-read", "F_int gibt es in T1 und T2. F_ext gibt es nur in T2 (16 simulierte Variablen, nicht aus den Verlusten berechnet). ",
-                      "Der T2-Vergleich zeigt, ob F_ext über die eigene Verlusthistorie hinaus etwas bringt.")),
-                sec("2", "#8E44AD", "DGP-Validierung: treffen die simulierten Daten den S&P 500?", tableOutput("sim_valid"), deut("sim_d_valid")),
-                tags$details(class = "sim-fold", tags$summary("Sensitivität: n_train = 5000 statt 2000 (DGP A)"),
-                             p(class = "sim-read", "Zeigt, ob eine Lücke zu GARCH-EVT an der Stichprobengröße liegt. Referenz, τ und Methoden wie im Tab T1."),
-                             plotOutput("sim_p_5000", height = "300px"), uiOutput("sim_d_5000"))),
-      nav_panel("T1 · intern", tab_body("t1")),
-      nav_panel("T2 · extern", tab_body("t2"))
-    )
-  )
+    sec("7.1", "#16A085", "Mehr Daten – Ändert sich das Bild bei n_train = 5000 statt 2000 (DGP A)?",
+        p(class = "sim-read", "Zeigt, ob eine Lücke zu GARCH-EVT an der Stichprobengröße liegt. Referenz, τ und Methoden wie in Schritt 4 (T1)."),
+        plotOutput("sim_p_5000", height = "300px"), uiOutput("sim_d_5000")),
+    sec("7.2", "#8E44AD", "Strukturbruch – Was passiert, wenn sich die Kovariaten-Korrelation ändert?",
+        p(class = "sim-read", "Siehe Schritt 4, T2, Fall c (ρc springt von 0,2 auf 0,8 am Trainingsende). Zusammenfassung folgt hier.")),
+    sec("7.3", "#6c757d", "Teilperioden – Gilt es in Ruhe und Krise gleichermaßen?",
+        p(class = "text-muted", "Folgt, sobald die Anwendung auf echte Daten (Schritt 6) steht.")),
+    sec("7.4", "#6c757d", "Indexvergleich – Hängt es vom Markt ab?",
+        p(class = "text-muted", "Folgt, sobald die Anwendung auf echte Daten (Schritt 6) steht.")),
+    sec("7.5", "#6c757d", "Importance ohne Wahrheit – Sind die genutzten Kovariaten plausibel?",
+        p(class = "text-muted", "Folgt, sobald die Anwendung auf echte Daten (Schritt 6) steht.")))
 }
 
 # ---- Server -----------------------------------------------------------------------
 sim_server <- function(input, output, session) {
   if (is.null(SIM)) return(invisible())
   ul <- function(x) tags$ul(lapply(x[nzchar(x)], function(s) tags$li(HTML(s))))
+  # g-Auswahl existiert auf Seite 4 (t2_g) und 5 (t2_g5): synchron halten
+  observeEvent(input$t2_g5, if (!identical(input$t2_g, input$t2_g5)) updateRadioButtons(session, "t2_g", selected = input$t2_g5), ignoreInit = TRUE)
+  observeEvent(input$t2_g,  if (!identical(input$t2_g, input$t2_g5)) updateRadioButtons(session, "t2_g5", selected = input$t2_g), ignoreInit = TRUE)
   shiny_need <- function(ok, msg) shiny::validate(shiny::need(ok, msg))
+
+
+  # ---- Penalisierung
+  if (!is.null(PEN)) {
+    pen_tau <- reactive(as.numeric(input$pen_tau))
+    pen_d <- function(m) { d <- PEN$summ[PEN$summ$method == m & abs(PEN$summ$tau - pen_tau()) < 1e-9, ]; d$lab <- cell_lab(d$cell); d }
+    # Referenzlinien: Methoden ohne Strafe + die anderen Methoden in ihrer Standardeinstellung (ERF: λ = 1, L1: lambda.min, EGAM: "ts")
+    ref_lines <- function(cells, own) {
+      S <- PEN$summ[abs(PEN$summ$tau - pen_tau()) < 1e-9 & PEN$summ$cell %in% cells, ]
+      keep <- (S$pen_lab == "keine Strafe") | (S$method == "ERF" & S$pen_lab == "1") | (S$method == "GARCH-EVT-L1" & S$pen_lab == "lambda.min") |
+        (S$method == "EGAM" & grepl("ts", S$pen_lab, fixed = TRUE))
+      r <- S[keep & S$method != own, ]; r$lab <- cell_lab(r$cell); r
+    }
+    output$pen_erf <- renderPlot({
+      d <- pen_d("ERF"); shiny::validate(shiny::need(nrow(d) > 0, "Keine ERF-Daten."))
+      d$x <- factor(d$pen_lab, levels = unique(d$pen_lab[order(d$pen)]))
+      ggplot(d, aes(x, rmse, group = 1)) + geom_ribbon(aes(ymin = lo, ymax = hi), fill = PAL_B[["ERF"]], alpha = 0.15) +
+        geom_line(aes(colour = "ERF")) + geom_point(aes(colour = "ERF")) +
+        geom_hline(data = ref_lines(unique(d$cell), "ERF"), aes(yintercept = rmse, colour = method), linetype = "dashed") +
+        scale_colour_manual(values = PAL_B, name = NULL) + facet_wrap(~lab, scales = "free_y", nrow = 1) +
+        labs(x = "λ (Formstrafe)", y = "√MISE (log-Quantil)") + THEME + theme(legend.position = "bottom")
+    })
+    output$pen_d_erf <- renderUI({
+      d <- pen_d("ERF"); if (!nrow(d)) return(NULL)
+      l <- vapply(unique(d$cell), function(cc) { x <- d[d$cell == cc, ]; x <- x[order(x$pen), ]
+      b <- x[which.min(x$rmse), ]; r0 <- x$rmse[x$pen == 0]
+      sprintf("<b>%s:</b> Minimum bei λ = %s (√MISE %s, %+.1f %% gegenüber λ = 0). Spanne über alle λ: %s–%s.", cell_lab(cc), b$pen_lab, f2(b$rmse, 3),
+              100 * (b$rmse / r0 - 1), f2(min(x$rmse), 3), f2(max(x$rmse), 3)) }, "")
+      ul(c(l, "Flache Kurve: die Strafe bestimmt den Quantilfehler kaum, denn dieser kommt fast ganz vom Schwellenquantil q₀, nicht von ξ. Eine Wirkung auf die Form selbst steht im ξ-Panel des Zeitverlaufs.",
+           "Im ERF-Paper hat die Strafe vor allem bei sehr hohen Quantilen (τ ≥ 0,995) Einfluss; hier sind die Niveaus niedriger."))
+    })
+    output$pen_l1 <- renderPlot({
+      d <- pen_d("GARCH-EVT-L1"); shiny::validate(shiny::need(nrow(d) > 0, "Keine L1-Daten (nur T2)."))
+      path <- d[d$pen_lab == "Pfad", ]; pts <- d[d$pen_lab %in% c("lambda.min", "lambda.1se"), ]
+      ggplot(path, aes(pen, rmse)) + geom_ribbon(aes(ymin = lo, ymax = hi), fill = PAL_B[["GARCH-EVT-L1"]], alpha = 0.2) +
+        geom_line(aes(colour = "GARCH-EVT-L1")) + geom_point(aes(colour = "GARCH-EVT-L1"), size = 1) +
+        geom_point(data = pts, aes(pen, rmse, shape = pen_lab), size = 3.2, colour = "#0072B2") +
+        geom_hline(data = ref_lines(unique(d$cell), "GARCH-EVT-L1"), aes(yintercept = rmse, colour = method), linetype = "dashed") +
+        scale_colour_manual(values = PAL_B, name = NULL) + scale_shape_manual(values = c(lambda.min = 17, lambda.1se = 18), name = NULL) +
+        facet_wrap(~lab, scales = "free_y", nrow = 1) +
+        labs(x = "log10(λ / λmax)   (links: starke Strafe)", y = "√MISE (log-Quantil)") + THEME + theme(legend.position = "bottom")
+    })
+    output$pen_d_l1 <- renderUI({
+      d <- pen_d("GARCH-EVT-L1"); if (!nrow(d)) return(NULL)
+      l <- vapply(unique(d$cell), function(cc) { x <- d[d$cell == cc, ]; p <- x[x$pen_lab == "Pfad", ]; b <- p[which.min(p$rmse), ]
+      mn <- x[x$pen_lab == "lambda.min", ]; se <- x[x$pen_lab == "lambda.1se", ]
+      sprintf("<b>%s:</b> Optimum auf dem Pfad bei log10(λ/λmax) = %s (√MISE %s). lambda.min: %s, lambda.1se: %s.", cell_lab(cc), f2(b$pen, 1), f2(b$rmse, 3),
+              if (nrow(mn)) f2(mn$rmse, 3) else "–", if (nrow(se)) f2(se$rmse, 3) else "–") }, "")
+      ul(c(l, "Liegt lambda.min nahe am Pfad-Minimum, ist die Kreuzvalidierung als Strafwahl angemessen. Ist lambda.1se (stärker) kaum schlechter, genügt die sparsamere Variante und es werden weniger Rauschvariablen gewählt."))
+    })
+    output$pen_egam <- renderPlot({
+      d <- pen_d("EGAM"); shiny::validate(shiny::need(nrow(d) > 0, "Keine EGAM-Daten."))
+      d$x <- factor(d$pen_lab, levels = c("konstant (volle Strafe)", "Smooth \"ts\" (REML, schrumpfbar)", "Smooth \"tp\" (REML)"))
+      ggplot(d, aes(x, rmse)) + geom_pointrange(aes(ymin = lo, ymax = hi, colour = "EGAM")) +
+        geom_hline(data = ref_lines(unique(d$cell), "EGAM"), aes(yintercept = rmse, colour = method), linetype = "dashed") +
+        scale_colour_manual(values = PAL_B, name = NULL) + facet_wrap(~lab, scales = "free_y", nrow = 1) +
+        scale_x_discrete(labels = c("konstant", "ts", "tp")) +
+        labs(x = "ξ-Modell", y = "√MISE (log-Quantil)") + THEME + theme(legend.position = "bottom")
+    })
+    output$pen_d_egam <- renderUI({
+      d <- pen_d("EGAM"); if (!nrow(d)) return(NULL)
+      l <- vapply(unique(d$cell), function(cc) { x <- d[d$cell == cc, ]; b <- x[which.min(x$rmse), ]
+      sprintf("<b>%s:</b> bestes ξ-Modell: <b>%s</b> (√MISE %s; Spanne %s–%s).", cell_lab(cc), b$pen_lab, f2(b$rmse, 3), f2(min(x$rmse), 3), f2(max(x$rmse), 3)) }, "")
+      ul(c(l, "Ist „konstant“ nicht schlechter als die Smooths, trägt der ξ-Smooth keine Genauigkeit (bei A, B, T2 konstantes wahres ξ erwartet). Ist „tp“ schlechter als „ts“, bringt der unbestrafte lineare Anteil nur Rauschen."))
+    })
+  }
+
+
+  # ---- Schwelle tau0
+  if (!is.null(THR)) {
+    thr_d <- reactive({ d <- THR$summ[abs(THR$summ$tau - as.numeric(input$thr_tau)) < 1e-9, ]; d$lab <- cell_lab(d$cell); d })
+    output$thr_plot <- renderPlot({
+      d <- thr_d(); shiny::validate(shiny::need(nrow(d) > 0, "Keine Daten."))
+      ggplot(d, aes(tau0, rmse, colour = method, fill = method)) +
+        geom_ribbon(aes(ymin = lo, ymax = hi), alpha = 0.12, colour = NA) + geom_line() + geom_point(size = 1.6) +
+        scale_colour_manual(values = PAL_B, name = NULL) + scale_fill_manual(values = PAL_B, guide = "none") +
+        scale_x_continuous(breaks = sort(unique(d$tau0))) + facet_wrap(~lab, scales = "free_y", nrow = 1) +
+        labs(x = "Schwelle τ₀", y = "√MISE (log-Quantil)") + THEME + theme(legend.position = "bottom")
+    })
+    output$thr_d <- renderUI({
+      d <- thr_d(); if (!nrow(d)) return(NULL)
+      l <- unlist(lapply(unique(d$cell), function(cc) {
+        x <- d[d$cell == cc, ]
+        b <- do.call(rbind, lapply(split(x, x$method), function(m) m[which.min(m$rmse), ]))
+        sprintf("<b>%s:</b> bestes τ₀ je Methode – %s.", cell_lab(cc), paste0(b$method, " ", f2(b$tau0, 2), " (", f2(b$rmse, 2), ")", collapse = ", "))
+      }))
+      ul(c(l, "Ähnliche Werte bei 0,8 und 0,9 bedeuten: Die Schwellenwahl entscheidet das Ranking nicht. Ein Einbruch bei 0,95 liegt meist an zu wenigen Exceedances (n_train = 2000 ergibt rund 100)."))
+    })
+  }
 
   # ---- Setup
   output$sim_design <- renderTable(data.frame(
@@ -211,7 +387,7 @@ sim_server <- function(input, output, session) {
     `Gesehen von` = c("alle Methoden außer GPD (die sieht keine Kovariaten)", "", "EGAM: Glättungsterm s(I3)", "",
                       "GARCH-EVT-L1, ERF (F_int+F_ext), EGAM (F_int+F_ext)", "dto. (Multikollinearitäts-Test in Fall b/c)", "dto. (Lasso/ERF sollen sie ignorieren)"),
     check.names = FALSE), striped = TRUE)
-  output$sim_meta <- renderText(sprintf("%d Wiederholungen je Zelle · n_test = %d · τ₀: ERF/EXQAR/EGAM 0,8, GARCH-EVT 0,9 · erzeugt am %s · GBEX noch nicht enthalten.",
+  output$sim_meta <- renderText(sprintf("%d Wiederholungen je Zelle · n_test = %d · τ₀ = 0,8 für alle Methoden · erzeugt am %s · GBEX noch nicht enthalten.",
                                         SIM$cfg$n_rep, SIM$cfg$n_te, format(SIM$cfg$created)))
   output$sim_valid <- renderTable({
     v <- SIM$valid; data.frame(DGP = v$dgp, Statistik = v$statistic, Simulation = f2(v$sim, 3), `Ziel (S&P 500)` = f2(v$target, 3), check.names = FALSE)
@@ -228,7 +404,7 @@ sim_server <- function(input, output, session) {
   output$sim_p_5000 <- renderPlot({
     d <- S_ALL[S_ALL$cell %in% c("T1-A", "T1-A-5000") & S_ALL$ref == "GARCH-EVT" & abs(S_ALL$tau - SIM$cfg$taus[2]) < 1e-9 &
                  S_ALL$method != "GARCH-EVT" & is.finite(S_ALL$ratio), ]
-    shiny_need(nrow(d) > 0, "Ratios brauchen mindestens 5 Wiederholungen.")
+    shiny::validate(shiny::need(nrow(d) > 0, "Ratios brauchen mindestens 5 Wiederholungen."))
     d$lab <- cell_lab(d$cell)
     ggplot(d, aes(ratio, method, colour = lab)) + geom_vline(xintercept = 1, linetype = 2, colour = "grey40") +
       geom_pointrange(aes(xmin = lo, xmax = hi), position = position_dodge(0.5), size = 0.4) + scale_x_log10() +
@@ -254,7 +430,7 @@ sim_server <- function(input, output, session) {
     impm <- reactive(input[[paste0(tab, "_imp")]])
     cell <- function(k) cell_of(tab, k, g())
     Sx   <- function(k) { d <- S_ALL[S_ALL$cell == cell(k) & abs(S_ALL$tau - tau()) < 1e-9 & S_ALL$ref == ref(), ]; d[d$method %in% c(ref(), meth()), ] }
-    need_ratio <- function(d) shiny_need(any(is.finite(d$ratio[d$method != ref()])), "Ratios und Intervalle brauchen mindestens 5 Wiederholungen (N_REP).")
+    need_ratio <- function(d) shiny::validate(shiny::need(any(is.finite(d$ratio[d$method != ref()])), "Ratios und Intervalle brauchen mindestens 5 Wiederholungen (N_REP)."))
     nom <- reactive(1 - tau())
     THEME_S <- function() THEME + theme(legend.position = "none")
 
@@ -265,7 +441,7 @@ sim_server <- function(input, output, session) {
 
       if (tab == "t2") {
         output[[id("corr")]] <- renderPlot({
-          cr <- SIM$corr[[cell(k)]]; shiny_need(!is.null(cr), "Keine Korrelationsdaten.")
+          cr <- SIM$corr[[cell(k)]]; shiny::validate(shiny::need(!is.null(cr), "Keine Korrelationsdaten."))
           mk <- function(M, lab) { d <- expand.grid(i = colnames(M), j = rownames(M)); d$r <- as.vector(M); d$per <- lab; d }
           d <- rbind(mk(cr$tr, "Training"), mk(cr$te, "Test")); d$per <- factor(d$per, c("Training", "Test"))
           d$i <- factor(d$i, colnames(cr$tr)); d$j <- factor(d$j, rev(rownames(cr$tr)))
@@ -274,7 +450,7 @@ sim_server <- function(input, output, session) {
             facet_wrap(~per) + labs(x = NULL, y = NULL) + THEME + theme(axis.text = element_text(size = 6))
         })
         output[[id("roll")]] <- renderPlot({
-          r <- SIM$roll[SIM$roll$cell == cell(k), ]; shiny_need(nrow(r) > 0, "Keine Daten.")
+          r <- SIM$roll[SIM$roll$cell == cell(k), ]; shiny::validate(shiny::need(nrow(r) > 0, "Keine Daten."))
           ggplot(r, aes(t, r)) + geom_line(colour = "#8E44AD") + geom_vline(xintercept = SIM$cfg$n_tr, linetype = 2) +
             coord_cartesian(ylim = c(-0.3, 1)) + labs(x = "Tag (0 = Trainingsbeginn)", y = "Korr(X1, X2), 100 Tage") + THEME
         })
@@ -322,7 +498,7 @@ sim_server <- function(input, output, session) {
       })
 
       output[[id("imp")]] <- renderPlot({
-        d <- SIM$imp[SIM$imp$cell == cell(k) & SIM$imp$method == impm(), ]; shiny_need(nrow(d) > 0, "Für diese Methode nicht verfügbar.")
+        d <- SIM$imp[SIM$imp$cell == cell(k) & SIM$imp$method == impm(), ]; shiny::validate(shiny::need(nrow(d) > 0, "Für diese Methode nicht verfügbar."))
         d$var <- factor(d$var, levels = rev(unique(c(paste0("I", 1:8), paste0("X", 1:16))))); d$typ <- type_var(as.character(d$var))
         ggplot(d, aes(mean, var, fill = typ)) + geom_col() + geom_linerange(aes(xmin = mean - sd, xmax = mean + sd), colour = "grey30") +
           scale_fill_manual(values = PAL_T, name = NULL) + labs(x = "Δ RMSE(log-Quantil)", y = NULL) + THEME +
@@ -331,7 +507,7 @@ sim_server <- function(input, output, session) {
 
       if (tab == "t2") {
         output[[id("eff")]] <- renderPlot({
-          d <- SIM$pd[SIM$pd$cell == cell(k) & SIM$pd$method %in% meth(), ]; shiny_need(nrow(d) > 0, "Keine Effekt-Daten für die gewählten Methoden.")
+          d <- SIM$pd[SIM$pd$cell == cell(k) & SIM$pd$method %in% meth(), ]; shiny::validate(shiny::need(nrow(d) > 0, "Keine Effekt-Daten für die gewählten Methoden."))
           tr <- d[!duplicated(d$x), c("x", "truth")]
           ggplot(d, aes(x, est, colour = method)) + geom_line(linewidth = 0.7) +
             geom_line(data = tr, aes(x, truth), inherit.aes = FALSE, colour = "black", linetype = "dashed", linewidth = 0.9) +
@@ -339,7 +515,7 @@ sim_server <- function(input, output, session) {
             labs(x = "X1 (t−1)", y = "Effekt auf log-Quantil", caption = "schwarz gestrichelt: Wahrheit (g/2)") + THEME + theme(legend.position = "bottom")
         })
         output[[id("l1")]] <- renderPlot({
-          d <- SIM$l1[SIM$l1$cell == cell(k), ]; shiny_need(nrow(d) > 0, "GARCH-EVT-L1 nicht gelaufen.")
+          d <- SIM$l1[SIM$l1$cell == cell(k), ]; shiny::validate(shiny::need(nrow(d) > 0, "GARCH-EVT-L1 nicht gelaufen."))
           d$var <- factor(d$var, levels = paste0("X", 1:16)); d$typ <- type_var(as.character(d$var))
           ggplot(d, aes(var, mean, colour = typ)) + geom_hline(yintercept = 0, colour = "grey60") +
             geom_pointrange(aes(ymin = mean - sd, ymax = mean + sd), size = 0.3) +
@@ -350,14 +526,14 @@ sim_server <- function(input, output, session) {
       }
 
       output[[id("gpar")]] <- renderTable({
-        d <- SIM$gpar[SIM$gpar$cell == cell(k), ]; shiny_need(nrow(d) > 0, "Keine Parameter.")
+        d <- SIM$gpar[SIM$gpar$cell == cell(k), ]; shiny::validate(shiny::need(nrow(d) > 0, "Keine Parameter."))
         lab <- c(mu = "μ", ar1 = "φ", omega = "ω", alpha1 = "α", beta1 = "β", persist = "α+β")
         data.frame(Parameter = lab[as.character(d$par)], `Schätzung (Mittel ± Sd)` = sprintf("%s ± %s", f2(d$mean, 3), f2(d$sd, 3)),
                    Wahrheit = ifelse(is.na(d$truth), "–", f2(d$truth, 3)), check.names = FALSE)
       }, striped = TRUE)
 
       output[[id("egam")]] <- renderPlot({
-        d <- SIM$egam[SIM$egam$cell == cell(k), ]; shiny_need(nrow(d) > 0, "EGAM nicht gelaufen.")
+        d <- SIM$egam[SIM$egam$cell == cell(k), ]; shiny::validate(shiny::need(nrow(d) > 0, "EGAM nicht gelaufen."))
         d <- rbind(data.frame(panel = "ξ̂ (schwarz: Oracle)", I3 = d$I3, y = d$xi, o = d$xi_or),
                    data.frame(panel = "log σ̂", I3 = d$I3, y = d$lsc, o = NA_real_))
         ggplot(d, aes(I3, y)) + geom_point(colour = "#B8860B", size = 0.5, alpha = 0.5) +
@@ -372,7 +548,7 @@ sim_server <- function(input, output, session) {
       })
       output[[id("tree")]] <- renderText({ t <- tr_(); if (is.null(t)) "" else paste(t$txt, collapse = "\n") })
       output[[id("phase")]] <- renderTable({
-        t <- tr_(); shiny_need(!is.null(t), "")
+        t <- tr_(); shiny::validate(shiny::need(!is.null(t), ""))
         ph <- t$phase; w <- tapply(ph$share, list(ph$block, ph$node), sum); w <- w[, colSums(w) > 0, drop = FALSE]
         out <- data.frame(Phase = paste0("Testviertel ", rownames(w)), `Ø VaR` = f2(as.numeric(t$qblock[rownames(w)]), 2), check.names = FALSE)
         for (j in colnames(w)) out[[paste0("Knoten ", j)]] <- sprintf("%.0f %%", 100 * w[, j])
@@ -394,7 +570,7 @@ sim_server <- function(input, output, session) {
       }, "")
       ul(c(l, "Clustern die Exceedances, passt das zu θ &lt; 1 (Extremalindex).",
            "<b>σ-Panel:</b> Folgt eine Methode der schwarzen Linie, bildet sie die zeitvariable Tailskala ab; waagerecht (GPD) heißt: erkennt Krisenphasen nicht.",
-           "<b>ξ-Panel:</b> Bei A, B und T2 ist das wahre ξ konstant (flache Oracle-Linie), Schwanken der Methoden ist Schätzrauschen. Nur bei C variiert ξ wirklich (näherungsweise Oracle).",
+           "<b>ξ-Panel:</b> Bei A, B und T2 ist das wahre ξ konstant (flache Oracle-Linie), Schwanken der Methoden ist Schätzrauschen. Die Oracle-Linie ist das pre-asymptotische ξ der GPD-Anpassung bei der gemeinsamen Schwelle 80 %, nicht 1/ν. Nur bei C variiert ξ wirklich (näherungsweise Oracle).",
            "Springt eine Methode nach Exceedance-Clustern erst verzögert hoch, reagiert sie zu langsam (Rolling-Merkmale statt Filter)."))
     })
 
@@ -462,6 +638,6 @@ sim_server <- function(input, output, session) {
 # =============================================================================
 #  Einbindung in app.R (3 Änderungen):
 #   1) nach source("helpers.R"):            source("sim_tab.R", local = TRUE)
-#   2) Platzhalter-Tab ersetzen durch:      nav_panel("Simulation", sim_ui()),
+#   2) Seiten einhängen: sim_ui_build(), pen_body(), sim_ui_compare(), sim_ui_explain(), sim_ui_robust() (siehe app.R)
 #   3) am Anfang von server():              sim_server(input, output, session)
 # =============================================================================

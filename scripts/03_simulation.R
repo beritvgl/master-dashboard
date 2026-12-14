@@ -18,10 +18,13 @@ CFG <- list(
   cores = as.integer(Sys.getenv("CORES", "1")),
   n_te  = 1000L, burn = 500L,
   taus  = c(0.95, 0.99, 0.995), tau_line = 2L,     # tau_line = Index von 0.99
-  tau_plot = 0.9,                                   # Niveau, auf dem GPD-Skala gezeigt wird
+  tau0 = as.numeric(Sys.getenv("TAU0", "0.8")),     # gemeinsames Zwischenquantil / Schwelle ALLER Methoden (Paper: 0,8); Sensitivität: 05_threshold.R
+  tau_plot = NA_real_,                              # Niveau, auf dem GPD-Skala und Oracle-xi/-sigma gezeigt werden (= tau0, siehe unten)
   use_eqrn = Sys.getenv("USE_EQRN", "0") == "1",
+  erf_lambda = as.numeric(Sys.getenv("ERF_LAMBDA", "1")),   # ERF-Formstrafe lam*(xi - xi_global)^2, ERF-Paper Gl. (3.10); 0 = ungestraft
   n_boot = 1000L, n_long = 200000L, seed = 2026L, ref = "GARCH-EVT", refs = c("GPD", "GARCH-EVT")
 )
+CFG$tau_plot <- CFG$tau0
 if (.Platform$OS.type == "windows") CFG$cores <- 1L
 
 # ---- DGP-Parameter (kalibriert an S&P 500, siehe Design) -----------------------
@@ -158,7 +161,7 @@ oracle_q <- function(s, idx, taus) {
   s$m[idx] + outer(s$sig[idx], qz(s$zp, taus))
 }
 
-oracle_tail_regime <- function(s, idx) {              # NÄHERUNG: lokale GPD der Mischverteilung beim bedingten 90%-Quantil
+oracle_tail_regime <- function(s, idx) {              # NÄHERUNG: lokale GPD der Mischverteilung beim bedingten tau0-Quantil (0,8)
   p <- s$p; pi <- s$pi2[idx]; u <- q_regime(s, idx, CFG$tau_plot)[, 1]
   dens <- function(x) (1 - pi) * rugarch::ddist("std", (x - p$mu[1]) / p$sig[1], shape = p$nu[1]) / p$sig[1] +
     pi * rugarch::ddist("std", (x - p$mu[2]) / p$sig[2], shape = p$nu[2]) / p$sig[2]
@@ -169,10 +172,25 @@ oracle_tail_regime <- function(s, idx) {              # NÄHERUNG: lokale GPD de
   list(xi = (h(u + d) - h(u - d)) / (2 * d), sc = h(u))
 }
 
-oracle_tail <- function(s, idx) {                    # wahre GPD-Näherung über dem bedingten 90%-Quantil
+pseudo_gpd <- local({                                # (xi, beta) der GPD, die ein ML-Fit an die WAHREN Exceedances über dem tau0-Quantil (0,8) trifft
+  cache <- list()                                     # (pre-asymptotisch: für t4 ca. 0,16 statt 1/nu = 0,25)
+  function(zp) {
+    key <- paste(zp$dist, zp$nu, zp$skew)
+    if (is.null(cache[[key]])) {
+      old <- if (exists(".Random.seed", globalenv())) get(".Random.seed", globalenv()) else NULL
+      set.seed(99); z <- rz(zp, 1e6)
+      if (!is.null(old)) assign(".Random.seed", old, globalenv())
+      u <- unname(quantile(z, CFG$tau_plot)); f <- gpd_fit(z[z > u] - u)
+      cache[[key]] <<- c(xi = f[["xi"]], beta = f[["sigma"]])
+    }
+    cache[[key]]
+  }
+})
+
+oracle_tail <- function(s, idx) {                    # wahre GPD-Näherung über dem bedingten tau0-Quantil (0,8)
   if (s$type == "regime") return(oracle_tail_regime(s, idx))
-  tp <- CFG$tau_plot; zq <- qz(s$zp, tp)
-  list(xi = rep(1 / s$zp$nu, length(idx)), sc = s$sig[idx] * (1 - tp) / dz(s$zp, zq))   # inverse Hazard-Rate
+  pg <- pseudo_gpd(s$zp)
+  list(xi = rep(pg[["xi"]], length(idx)), sc = s$sig[idx] * pg[["beta"]])
 }
 
 # ---- Kovariaten ----------------------------------------------------------------
@@ -199,11 +217,11 @@ tail_q <- function(tau, tau0, q0, xi, sg) { xi <- pmax(xi, 0.01); q0 + sg / xi *
 sc_at  <- function(sg0, xi, tau0, tau1 = CFG$tau_plot) sg0 * ((1 - tau1) / (1 - tau0))^(-pmax(xi, 0.01))
 
 # ---- Methoden (jeweils: Q = n_te x length(taus), xi, sc = GPD-Skala bei tau_plot) ---
-m_gpd <- function(Ltr, nte, taus) {
-  u <- unname(quantile(Ltr, 0.9)); f <- gpd_fit(Ltr[Ltr > u] - u)
-  q <- sapply(taus, function(t) tail_q(t, 0.9, u, f[["xi"]], f[["sigma"]]))
+m_gpd <- function(Ltr, nte, taus, tau0 = CFG$tau0) {
+  u <- unname(quantile(Ltr, tau0)); f <- gpd_fit(Ltr[Ltr > u] - u)
+  q <- sapply(taus, function(t) tail_q(t, tau0, u, f[["xi"]], f[["sigma"]]))
   list(Q = matrix(rep(q, each = nte), nte, length(taus)), xi = rep(f[["xi"]], nte),
-       sc = rep(sc_at(f[["sigma"]], f[["xi"]], 0.9), nte))
+       sc = rep(sc_at(f[["sigma"]], f[["xi"]], tau0), nte))
 }
 
 garch_stage <- function(L, i_tr, i_te) {             # AR(1)-GARCH(1,1), QML (norm), Parameter fix aus Training
@@ -216,31 +234,44 @@ garch_stage <- function(L, i_tr, i_te) {             # AR(1)-GARCH(1,1), QML (no
   list(mu_tr = mu[1:n1], sig_tr = sg[1:n1], mu_te = mu[-(1:n1)], sig_te = sg[-(1:n1)], cf = coef(fit))
 }
 
-evt_from_z <- function(z_tr, mu_te, sig_te, taus, tau0 = 0.9) {
+evt_from_z <- function(z_tr, mu_te, sig_te, taus, tau0 = CFG$tau0) {
   u <- unname(quantile(z_tr, tau0)); f <- gpd_fit(z_tr[z_tr > u] - u)
   zq <- sapply(taus, function(t) tail_q(t, tau0, u, f[["xi"]], f[["sigma"]]))
   list(Q = mu_te + outer(sig_te, zq), xi = rep(f[["xi"]], length(mu_te)),
        sc = sig_te * sc_at(f[["sigma"]], f[["xi"]], tau0))
 }
 
-m_garch_l1 <- function(gs, Ltr, Xtr, Xte, taus) {    # zweistufig: Poisson-Lasso (log-Link) auf (eps/sigma)^2
+m_garch_l1 <- function(gs, Ltr, Xtr, Xte, taus, tau0 = CFG$tau0) {    # zweistufig: Poisson-Lasso (log-Link) auf (eps/sigma)^2
   y  <- ((Ltr - gs$mu_tr) / gs$sig_tr)^2
   cv <- suppressWarnings(cv.glmnet(Xtr, y, family = "poisson", alpha = 1))
   g_tr <- as.numeric(predict(cv, Xtr, s = "lambda.min", type = "link"))
   g_te <- as.numeric(predict(cv, Xte, s = "lambda.min", type = "link"))
   c0 <- log(mean(exp(g_tr)))
   sig_tr <- gs$sig_tr * exp((g_tr - c0) / 2); sig_te <- gs$sig_te * exp((g_te - c0) / 2)
-  r <- evt_from_z((Ltr - gs$mu_tr) / sig_tr, gs$mu_te, sig_te, taus)
+  r <- evt_from_z((Ltr - gs$mu_tr) / sig_tr, gs$mu_te, sig_te, taus, tau0)
   r$beta <- as.numeric(coef(cv, s = "lambda.min"))[-1]; r$sel <- r$beta != 0
   r
 }
 
-wgpd_fit <- function(y, w, start) {                  # gewichtete GPD-ML (y > 0), xi in (-0.2, 1.0)
+m_l1_path <- function(gs, Ltr, Xtr, Xte, taus, ratios = 10^seq(0, -4, length.out = 13)) {   # Lasso-Pfad: Q je lambda/lambda_max
+  y  <- ((Ltr - gs$mu_tr) / gs$sig_tr)^2
+  cv <- suppressWarnings(cv.glmnet(Xtr, y, family = "poisson", alpha = 1)); lmax <- max(cv$lambda)
+  lams <- c(ratios * lmax, cv$lambda.min, cv$lambda.1se)
+  Q <- lapply(lams, function(l) {
+    g_tr <- as.numeric(predict(cv$glmnet.fit, Xtr, s = l, type = "link")); g_te <- as.numeric(predict(cv$glmnet.fit, Xte, s = l, type = "link"))
+    c0 <- log(mean(exp(g_tr)))
+    sig_tr <- gs$sig_tr * exp((g_tr - c0) / 2); sig_te <- gs$sig_te * exp((g_te - c0) / 2)
+    evt_from_z((Ltr - gs$mu_tr) / sig_tr, gs$mu_te, sig_te, taus)$Q
+  })
+  list(ratio = lams / lmax, Q = Q, is_min = seq_along(lams) == length(lams) - 1, is_1se = seq_along(lams) == length(lams))
+}
+
+wgpd_fit <- function(y, w, start, xi0 = NA, lam = 0) {  # gewichtete GPD-ML (y > 0), xi in (-0.2, 1.0); Strafe lam*(xi - xi0)^2 wie ERF-Paper (3.10)
   keep <- w > 1e-6 * max(w); y <- y[keep]; w <- w[keep] / sum(w[keep])
   nll <- function(par) {
     xi <- -0.2 + 1.2 * plogis(par[1]); sg <- exp(par[2]); z <- 1 + xi * y / sg
     if (any(z <= 0)) return(1e10)
-    -sum(w * (-log(sg) - (1 / xi + 1) * log(z)))
+    -sum(w * (-log(sg) - (1 / xi + 1) * log(z))) + if (lam > 0) lam * (xi - xi0)^2 else 0
   }
   o <- optim(c(qlogis((start[["xi"]] + 0.2) / 1.2), log(start[["sigma"]])), nll, method = "Nelder-Mead")
   c(xi = -0.2 + 1.2 * plogis(o$par[1]), sigma = exp(o$par[2]))
@@ -248,7 +279,7 @@ wgpd_fit <- function(y, w, start) {                  # gewichtete GPD-ML (y > 0)
 # Extrapolation mit skalierten Exceedances: (L - q0) / q0 ~ GPD(sigma_n, xi); Q = q0 * (1 + sigma_n/xi * (r^-xi - 1))
 scaled_q <- function(q0, sg, xi, tau, tau0) { xi <- pmax(xi, 0.01); q0 * (1 + sg / xi * (((1 - tau) / (1 - tau0))^(-xi) - 1)) }
 
-m_exqar <- function(Ltr, Ftr, Fte, taus, tau0 = 0.8) {   # lineare QR bei tau0 + globale GPD auf skalierten Exceedances
+m_exqar <- function(Ltr, Ftr, Fte, taus, tau0 = CFG$tau0) {   # lineare QR bei tau0 + globale GPD auf skalierten Exceedances
   d <- as.data.frame(Ftr); d$y <- Ltr
   fit <- suppressWarnings(quantreg::rq(y ~ ., data = d, tau = tau0))
   q0tr <- pmax(as.numeric(fitted(fit)), 0.05)
@@ -260,9 +291,11 @@ m_exqar <- function(Ltr, Ftr, Fte, taus, tau0 = 0.8) {   # lineare QR bei tau0 +
                                         f[["sigma"]], f[["xi"]], tau, tau0))
 }
 
-m_erf <- function(Ltr, Ftr, Fte, taus, tau0 = 0.8, n_bins = 40) {
+m_erf <- function(Ltr, Ftr, Fte, taus, tau0 = CFG$tau0, n_bins = 40, lam = CFG$erf_lambda) {
   # ERF-Variante: GRF-Quantil bei tau0; GPD (xi, sigma_n) auf skalierten Exceedances, lokal gewichtet mit GRF-Gewichten.
-  # Aus Rechenzeitgründen je Bin von q0te (n_bins Stück) EIN gewichteter ML-Fit. Keine Straffunktion wie im Original.
+  # Aus Rechenzeitgründen je Bin von q0te (n_bins Stück) EIN gewichteter ML-Fit. Formstrafe lam*(xi - xi_global)^2 wie im Paper (3.10);
+  # lam fest (CFG$erf_lambda) statt per Kreuzvalidierung (Paper, Anhang C). Skala: Mittel der neg. Log-Likelihood je Exceedance.
+  # lam darf ein Vektor sein: Wald und Bins werden nur einmal gerechnet, Ergebnis für lam[1] + $path (Q je lam).
   qf <- grf::quantile_forest(Ftr, Ltr, quantiles = tau0, num.trees = 1000, min.node.size = 20)
   q0tr_raw <- as.numeric(predict(qf)$predictions)                                  # OOB
   q0te_raw <- as.numeric(predict(qf, Fte, quantiles = tau0)$predictions)
@@ -272,21 +305,27 @@ m_erf <- function(Ltr, Ftr, Fte, taus, tau0 = 0.8, n_bins = 40) {
   W  <- grf::get_forest_weights(qf, Fte)
   br <- unique(quantile(q0te, seq(0, 1, length.out = n_bins + 1)))
   bin <- cut(q0te, br, include.lowest = TRUE, labels = FALSE); ub <- sort(unique(bin))
-  pb <- t(sapply(ub, function(b) {
-    w <- as.numeric(Matrix::colMeans(W[which(bin == b), , drop = FALSE]))[ex]
-    if (sum(w) < 1e-3) fg else tryCatch(wgpd_fit(wn, w, fg), error = function(e) fg)
-  }))
-  xi <- pb[match(bin, ub), 1]; sg <- pb[match(bin, ub), 2]
-  list(Q = sapply(taus, function(t) scaled_q(q0te, sg, xi, t, tau0)),
-       xi = xi, sc = q0te * sc_at(sg, xi, tau0), q0tr = q0tr_raw, q0te = q0te_raw,
+  wl <- lapply(ub, function(b) as.numeric(Matrix::colMeans(W[which(bin == b), , drop = FALSE]))[ex])
+  fit_lam <- function(L) {
+    pb <- t(sapply(seq_along(ub), function(i) {
+      if (sum(wl[[i]]) < 1e-3) fg else tryCatch(wgpd_fit(wn, wl[[i]], fg, xi0 = fg[["xi"]], lam = L), error = function(e) fg)
+    }))
+    xi <- pb[match(bin, ub), 1]; sg <- pb[match(bin, ub), 2]
+    list(xi = xi, sg = sg, Q = sapply(taus, function(t) scaled_q(q0te, sg, xi, t, tau0)))
+  }
+  r <- lapply(lam, fit_lam)
+  list(Q = r[[1]]$Q,
+       xi = r[[1]]$xi, sc = q0te * sc_at(r[[1]]$sg, r[[1]]$xi, tau0), q0tr = q0tr_raw, q0te = q0te_raw,
+       path = if (length(lam) > 1) setNames(lapply(r, `[[`, "Q"), lam) else NULL,
        # pred (für Importance/Effekt): nur q0 variiert, (xi, sigma_n) global -> zeigt die Rolle der Features im Schwellenquantil
        pred = function(F, tau) scaled_q(pmax(as.numeric(predict(qf, F, quantiles = tau0)$predictions), 0.05),
                                         fg[["sigma"]], fg[["xi"]], tau, tau0))
 }
 
-m_egam <- function(Ltr, Ftr, Fte, taus, ext_tr = NULL, ext_te = NULL, tau0 = 0.8) {
+m_egam <- function(Ltr, Ftr, Fte, taus, ext_tr = NULL, ext_te = NULL, tau0 = CFG$tau0, shape = Sys.getenv("EGAM_SHAPE", "ts")) {   # shape: "ts" | "tp" | "const"
   # EGAM (Youngman 2019), vereinfacht: Schwelle = lineare QR bei tau0 (Original: ALD-GAM), darüber GPD mit GAM:
-  #   log sigma = s(I3) + I1 + I2 [+ X1..X16 linear in T2],   xi = s(I3)   (nur Volatilität darf ξ verändern)
+  #   log sigma = s(I3) + I1 + I2 [+ X1..X16 linear in T2],   xi = s(I3, bs = "ts")   (nur Volatilität darf ξ verändern;
+  #   Glättungsparameter per REML wie im Paper, "ts" erlaubt zusätzlich Schrumpfung auf konstantes ξ)
   # evgam-API (predict -> Spalten scale/shape) nur teilweise verifiziert, bitte mit N_REP = 3 prüfen.
   d <- as.data.frame(Ftr); d$y <- Ltr
   qfit <- suppressWarnings(quantreg::rq(y ~ ., data = d, tau = tau0))
@@ -295,7 +334,8 @@ m_egam <- function(Ltr, Ftr, Fte, taus, ext_tr = NULL, ext_te = NULL, tau0 = 0.8
   if (!is.null(ext_tr)) { dtr <- cbind(dtr, as.data.frame(ext_tr)); dte <- cbind(dte, as.data.frame(ext_te)); lin <- colnames(ext_tr) }
   dtr$excess <- Ltr - q0tr; dtr <- dtr[dtr$excess > 0, ]
   f_sc <- as.formula(paste("excess ~ s(I3, k = 5) + I1 + I2", if (length(lin)) paste("+", paste(lin, collapse = " + "))))
-  m <- evgam::evgam(list(f_sc, ~ s(I3, k = 3)), data = dtr, family = "gpd")
+  f_sh <- switch(shape, ts = ~ s(I3, k = 4, bs = "ts"), tp = ~ s(I3, k = 4), const = ~ 1)
+  m <- evgam::evgam(list(f_sc, f_sh), data = dtr, family = "gpd")   # "ts": REML darf den Formterm auf konstant schrumpfen
   pr <- predict(m, newdata = dte, type = "response")
   sg <- pr$scale; xi <- pmin(0.9, pmax(0.02, pr$shape))
   list(Q = sapply(taus, function(t) q0te + sg / xi * (((1 - t) / (1 - tau0))^(-xi) - 1)),
@@ -495,54 +535,56 @@ validate_dgp <- function() {
 }
 
 # ---- Hauptlauf --------------------------------------------------------------------
-if (Sys.getenv("ONLY_VALIDATE") == "1") {              # nur DGP-Validierung (schnell), kein Simulationslauf
-  options(width = 140); print(validate_dgp(), digits = 3); stop("ONLY_VALIDATE: fertig", call. = FALSE)
-}
-t0 <- Sys.time(); RAW <- list(); LINE <- list(); SEL <- list(); SIG <- list()
-IMP <- list(); PD <- list(); GP <- list(); L1 <- list(); EG <- list(); CORR <- list(); ROLL <- list(); TREE <- list()
-truth_gp <- function(spec) {                         # (Pseudo-)Wahrheit der GARCH-Parameter, NA wo es keine gibt
-  tr <- c(mu = NA, ar1 = NA, omega = NA, alpha1 = NA, beta1 = NA, persist = NA)
-  if (spec$exp == "T1" && spec$dgp == "A") { p <- P$A; tr[] <- c(p$mu, p$phi, p$omega, p$alpha, p$beta, p$alpha + p$beta) }
-  if (spec$exp == "T1" && spec$dgp == "B") { tr[c("mu", "ar1")] <- c(P$B$mu, P$B$phi) }
-  if (spec$exp == "T2") { p <- P$T2; tr[] <- c(p$mu, p$phi, p$omega_h, p$alpha_h, p$beta_h, p$alpha_h + p$beta_h) }
-  tr
-}
-agg <- function(D, by) { if (is.null(D) || !nrow(D)) return(NULL)
-  a <- aggregate(D[[ncol(D)]], D[by], function(v) mean(v, na.rm = TRUE)); b <- aggregate(D[[ncol(D)]], D[by], function(v) sd(v, na.rm = TRUE))
-  a$sd <- b$x; names(a)[names(a) == "x"] <- "mean"; a }
-for (ci in seq_along(CELLS)) {
-  spec <- CELLS[[ci]]; message(sprintf("[%s] Zelle %d/%d: %s", format(Sys.time(), "%H:%M"), ci, length(CELLS), spec$id))
-  f <- function(r) run_rep(spec, r, ci)
-  res <- if (CFG$cores > 1) parallel::mclapply(seq_len(CFG$n_rep), f, mc.cores = CFG$cores) else lapply(seq_len(CFG$n_rep), f)
-  res <- Filter(function(x) is.list(x) && !is.null(x$rows), res)
-  RAW[[ci]] <- do.call(rbind, lapply(res, `[[`, "rows"))
-  LINE[[spec$id]] <- res[[1]]$line
-  sl <- Filter(Negate(is.null), lapply(res, `[[`, "sel"))
-  if (length(sl)) SEL[[spec$id]] <- data.frame(cell = spec$id, var = paste0("X", seq_along(sl[[1]])), freq = rowMeans(do.call(cbind, sl)))
-  bl <- Filter(Negate(is.null), lapply(res, `[[`, "beta"))
-  if (length(bl)) { B <- do.call(cbind, bl); tb <- if (!is.null(spec$g) && spec$g == "lin") c(0.5, 0.25, rep(0, nrow(B) - 2)) else rep(NA_real_, nrow(B))
-  L1[[spec$id]] <- data.frame(cell = spec$id, var = paste0("X", seq_len(nrow(B))), mean = rowMeans(B), sd = apply(B, 1, sd), truth = tb) }
-  if (spec$exp == "T2") SIG[[spec$id]] <- data.frame(cell = spec$id, sd_g_half = res[[1]]$gsd)
-  im <- do.call(rbind, lapply(res, `[[`, "imp")); if (!is.null(im)) IMP[[spec$id]] <- agg(im, c("cell", "method", "var"))
-  pdd <- do.call(rbind, lapply(res, `[[`, "pd"))
-  if (!is.null(pdd)) { a <- aggregate(cbind(est, truth) ~ cell + method + x, pdd, mean); PD[[spec$id]] <- a }
-  gp <- do.call(rbind, lapply(res, `[[`, "gpar"))
-  if (!is.null(gp)) { a <- agg(gp, c("cell", "par")); tg <- truth_gp(spec); a$truth <- tg[as.character(a$par)]; GP[[spec$id]] <- a }
-  ex <- res[[1]]$extra
-  if (!is.null(ex$egam)) EG[[spec$id]] <- ex$egam
-  if (!is.null(ex$corr)) { CORR[[spec$id]] <- ex$corr[c("tr", "te")]; ROLL[[spec$id]] <- ex$corr$roll }
-  if (!is.null(ex$tree)) TREE[[spec$id]] <- ex$tree
-}
-RAW <- do.call(rbind, RAW)
-message("Validierung …"); VALID <- validate_dgp()
-message("Zusammenfassung …"); SUMM <- summarise_all(RAW)
-cb <- function(L) if (length(L)) do.call(rbind, L) else NULL
+if (Sys.getenv("NO_MAIN") != "1") {                       # NO_MAIN=1: nur Funktionen laden (für 04_penalty.R)
+  if (Sys.getenv("ONLY_VALIDATE") == "1") {              # nur DGP-Validierung (schnell), kein Simulationslauf
+    options(width = 140); print(validate_dgp(), digits = 3); stop("ONLY_VALIDATE: fertig", call. = FALSE)
+  }
+  t0 <- Sys.time(); RAW <- list(); LINE <- list(); SEL <- list(); SIG <- list()
+  IMP <- list(); PD <- list(); GP <- list(); L1 <- list(); EG <- list(); CORR <- list(); ROLL <- list(); TREE <- list()
+  truth_gp <- function(spec) {                         # (Pseudo-)Wahrheit der GARCH-Parameter, NA wo es keine gibt
+    tr <- c(mu = NA, ar1 = NA, omega = NA, alpha1 = NA, beta1 = NA, persist = NA)
+    if (spec$exp == "T1" && spec$dgp == "A") { p <- P$A; tr[] <- c(p$mu, p$phi, p$omega, p$alpha, p$beta, p$alpha + p$beta) }
+    if (spec$exp == "T1" && spec$dgp == "B") { tr[c("mu", "ar1")] <- c(P$B$mu, P$B$phi) }
+    if (spec$exp == "T2") { p <- P$T2; tr[] <- c(p$mu, p$phi, p$omega_h, p$alpha_h, p$beta_h, p$alpha_h + p$beta_h) }
+    tr
+  }
+  agg <- function(D, by) { if (is.null(D) || !nrow(D)) return(NULL)
+    a <- aggregate(D[[ncol(D)]], D[by], function(v) mean(v, na.rm = TRUE)); b <- aggregate(D[[ncol(D)]], D[by], function(v) sd(v, na.rm = TRUE))
+    a$sd <- b$x; names(a)[names(a) == "x"] <- "mean"; a }
+  for (ci in seq_along(CELLS)) {
+    spec <- CELLS[[ci]]; message(sprintf("[%s] Zelle %d/%d: %s", format(Sys.time(), "%H:%M"), ci, length(CELLS), spec$id))
+    f <- function(r) run_rep(spec, r, ci)
+    res <- if (CFG$cores > 1) parallel::mclapply(seq_len(CFG$n_rep), f, mc.cores = CFG$cores) else lapply(seq_len(CFG$n_rep), f)
+    res <- Filter(function(x) is.list(x) && !is.null(x$rows), res)
+    RAW[[ci]] <- do.call(rbind, lapply(res, `[[`, "rows"))
+    LINE[[spec$id]] <- res[[1]]$line
+    sl <- Filter(Negate(is.null), lapply(res, `[[`, "sel"))
+    if (length(sl)) SEL[[spec$id]] <- data.frame(cell = spec$id, var = paste0("X", seq_along(sl[[1]])), freq = rowMeans(do.call(cbind, sl)))
+    bl <- Filter(Negate(is.null), lapply(res, `[[`, "beta"))
+    if (length(bl)) { B <- do.call(cbind, bl); tb <- if (!is.null(spec$g) && spec$g == "lin") c(0.5, 0.25, rep(0, nrow(B) - 2)) else rep(NA_real_, nrow(B))
+    L1[[spec$id]] <- data.frame(cell = spec$id, var = paste0("X", seq_len(nrow(B))), mean = rowMeans(B), sd = apply(B, 1, sd), truth = tb) }
+    if (spec$exp == "T2") SIG[[spec$id]] <- data.frame(cell = spec$id, sd_g_half = res[[1]]$gsd)
+    im <- do.call(rbind, lapply(res, `[[`, "imp")); if (!is.null(im)) IMP[[spec$id]] <- agg(im, c("cell", "method", "var"))
+    pdd <- do.call(rbind, lapply(res, `[[`, "pd"))
+    if (!is.null(pdd)) { a <- aggregate(cbind(est, truth) ~ cell + method + x, pdd, mean); PD[[spec$id]] <- a }
+    gp <- do.call(rbind, lapply(res, `[[`, "gpar"))
+    if (!is.null(gp)) { a <- agg(gp, c("cell", "par")); tg <- truth_gp(spec); a$truth <- tg[as.character(a$par)]; GP[[spec$id]] <- a }
+    ex <- res[[1]]$extra
+    if (!is.null(ex$egam)) EG[[spec$id]] <- ex$egam
+    if (!is.null(ex$corr)) { CORR[[spec$id]] <- ex$corr[c("tr", "te")]; ROLL[[spec$id]] <- ex$corr$roll }
+    if (!is.null(ex$tree)) TREE[[spec$id]] <- ex$tree
+  }
+  RAW <- do.call(rbind, RAW)
+  message("Validierung …"); VALID <- validate_dgp()
+  message("Zusammenfassung …"); SUMM <- summarise_all(RAW)
+  cb <- function(L) if (length(L)) do.call(rbind, L) else NULL
 
-dir.create("app/data", showWarnings = FALSE, recursive = TRUE)
-saveRDS(list(cfg = c(CFG[c("n_rep", "n_te", "taus", "tau_plot", "ref", "refs")], list(params = P, created = Sys.Date(), n_tr = 2000L)),
-             summ = SUMM, line = LINE, valid = VALID, signal = cb(SIG), sel = cb(SEL),
-             imp = cb(IMP), pd = cb(PD), gpar = cb(GP), l1 = cb(L1), egam = cb(EG), corr = CORR, roll = cb(ROLL), tree = TREE,
-             cells = vapply(CELLS, function(x) x$id, "")),
-        "app/data/simulation.rds", compress = "xz")
-write.csv(RAW, "scripts/simulation_raw.csv", row.names = FALSE)
-message("✓ app/data/simulation.rds geschrieben (", round(difftime(Sys.time(), t0, units = "mins"), 1), " min)")
+  dir.create("app/data", showWarnings = FALSE, recursive = TRUE)
+  saveRDS(list(cfg = c(CFG[c("n_rep", "n_te", "taus", "tau0", "tau_plot", "ref", "refs")], list(params = P, created = Sys.Date(), n_tr = 2000L)),
+               summ = SUMM, line = LINE, valid = VALID, signal = cb(SIG), sel = cb(SEL),
+               imp = cb(IMP), pd = cb(PD), gpar = cb(GP), l1 = cb(L1), egam = cb(EG), corr = CORR, roll = cb(ROLL), tree = TREE,
+               cells = vapply(CELLS, function(x) x$id, "")),
+          "app/data/simulation.rds", compress = "xz")
+  write.csv(RAW, "scripts/simulation_raw.csv", row.names = FALSE)
+  message("✓ app/data/simulation.rds geschrieben (", round(difftime(Sys.time(), t0, units = "mins"), 1), " min)")
+}

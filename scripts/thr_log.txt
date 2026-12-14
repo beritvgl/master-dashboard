@@ -1,0 +1,198 @@
+DGP B: E[z^2 1(z>0)] = 0.546 -> beta = 0.905
+Warning message:
+package ‘rpart’ was built under R version 4.5.2 
+[10:01] T1-A (30 Wiederholungen)
+Final Hessian of negative penalized log-likelihood not numerically positive definite.
+Final Hessian of negative penalized log-likelihood not numerically positive definite.
+Final Hessian of negative penalized log-likelihood not numerically positive definite.
+Final Hessian of negative penalized log-likelihood not numerically positive definite.
+Final Hessian of negative penalized log-likelihood not numerically positive definite.
+Final Hessian of negative penalized log-likelihood not numerically positive definite.
+Final Hessian of negative penalized log-likelihood not numerically positive definite.
+Final Hessian of negative penalized log-likelihood not numerically positive definite.
+Final Hessian of negative penalized log-likelihood not numerically positive definite.
+Final Hessian of negative penalized log-likelihood not numerically positive definite.
+Final Hessian of negative penalized log-likelihood not numerically positive definite.
+Final Hessian of negative penalized log-likelihood not numerically positive definite.
+Final Hessian of negative penalized log-likelihood not numerically positive definite.
+Final Hessian of negative penalized log-likelihood not numerically positive definite.
+Final Hessian of negative penalized log-likelihood not numerically positive definite.
+  T1-A eg_0.95: error in evaluating the argument 'x' in selecting a method for function 'mean': Some gradient non-finite
+Final Hessian of negative penalized log-likelihood not numerically positive definite.
+Final Hessian of negative penalized log-likelihood not numerically positive definite.
+Final Hessian of negative penalized log-likelihood not numerically positive definite.
+Final Hessian of negative penalized log-likelihood not numerically positive definite.
+Final Hessian of negative penalized log-likelihood not numerically positive definite.
+Final Hessian of negative penalized log-likelihood not numerically positive definite.
+Final Hessian of negative penalized log-likelihood not numerically positive definite.
+Final Hessian of negative penalized log-likelihood not numerically positive definite.
+Final Hessian of negative penalized log-likelihood not numerically positive definite.
+Final Hessian of negative penalized log-likelihood not numerically positive definite.
+Final Hessian of negative penalized log-likelihood not numerically positive definite.
+Final Hessian of negative penalized log-likelihood not numerically positive definite.
+Final Hessian of negative penalized log-likelihood not numerically positive definite.
+Final Hessian of negative penalized log-likelihood not numerically positive definite.
+Final Hessian of negative penalized log-likelihood not numerically positive definite.
+Final Hessian of negative penalized log-likelihood not numerically positive definite.
+Final Hessian of negative penalized log-likelihood not numerically positive definite.
+Final Hessian of negative penalized log-likelihood not numerically positive definite.
+Final Hessian of negative penalized log-likelihood not numerically positive definite.
+Final Hessian of negative penalized log-likelihood not numerically positive definite.
+Final Hessian of negative penalized log-likelihood not numerically positive definite.
+Final Hessian of negative penalized log-likelihood not numerically positive definite.
+Final Hessian of negative penalized log-likelihood not numerically positive definite.
+Final Hessian of negative penalized log-likelihood not numerically positive definite.
+Final Hessian of negative penalized log-likelihood not numerically positive definite.
+Final Hessian of negative penalized log-likelihood not numerically positive definite.
+[10:02] T1-C (30 Wiederholungen)
+Final Hessian of negative penalized log-likelihood not numerically positive definite.
+Final Hessian of negative penalized log-likelihood not numerically positive definite.
+Final Hessian of negative penalized log-likelihood not numerically positive definite.
+Final Hessian of negative penalized log-likelihood not numerically positive definite.
+Final Hessian of negative penalized log-likelihood not numerically positive definite.
+Final Hessian of negative penalized log-likelihood not numerically positive definite.
+Final Hessian of negative penalized log-likelihood not numerically positive definite.
+Final Hessian of negative penalized log-likelihood not numerically positive definite.
+Final Hessian of negative penalized log-likelihood not numerically positive definite.
+Final Hessian of negative penalized log-likelihood not numerically positive definite.
+Final Hessian of negative penalized log-likelihood not numerically positive definite.
+Final Hessian of negative penalized log-likelihood not numerically positive definite.
+Final Hessian of negative penalized log-likelihood not numerically positive definite.
+  T1-C eg_0.9: error in evaluating the argument 'x' in selecting a method for function 'mean': Some gradient non-finite
+Final Hessian of negative penalized log-likelihood not numerically positive definite.
+Final Hessian of negative penalized log-likelihood not numerically positive definite.
+Final Hessian of negative penalized log-likelihood not numerically positive definite.
+Final Hessian of negative penalized log-likelihood not numerically positive definite.
+Final Hessian of negative penalized log-likelihood not numerically positive definite.
+Final Hessian of negative penalized log-likelihood not numerically positive definite.
+[10:03] T2-lin-b (30 Wiederholungen)
+Final Hessian of negative penalized log-likelihood not numerically positive definite.
+Final Hessian of negative penalized log-likelihood not numerically positive definite.
+Final Hessian of negative penalized log-likelihood not numerically positive definite.
+  T2-lin-b eg_0.95: error in evaluating the argument 'x' in selecting a method for function 'mean': Some gradient non-finite
+Final Hessian of negative penalized log-likelihood not numerically positive definite.
+Final Hessian of negative penalized log-likelihood not numerically positive definite.
+Final Hessian of negative penalized log-likelihood not numerically positive definite.
+Final Hessian of negative penalized log-likelihood not numerically positive definite.
+Final Hessian of negative penalized log-likelihood not numerically positive definite.
+Final Hessian of negative penalized log-likelihood not numerically positive definite.
+Final Hessian of negative penalized log-likelihood not numerically positive definite.
+Final Hessian of negative penalized log-likelihood not numerically positive definite.
+  T2-lin-b eg_0.95: error in evaluating the argument 'x' in selecting a method for function 'mean': Some gradient non-finite
+Final Hessian of negative penalized log-likelihood not numerically positive definite.
+Final Hessian of negative penalized log-likelihood not numerically positive definite.
+Final Hessian of negative penalized log-likelihood not numerically positive definite.
+Final Hessian of negative penalized log-likelihood not numerically positive definite.
+Final Hessian of negative penalized log-likelihood not numerically positive definite.
+Final Hessian of negative penalized log-likelihood not numerically positive definite.
+Final Hessian of negative penalized log-likelihood not numerically positive definite.
+Final Hessian of negative penalized log-likelihood not numerically positive definite.
+  T2-lin-b eg_0.95: error in evaluating the argument 'x' in selecting a method for function 'mean': Some gradient non-finite
+Final Hessian of negative penalized log-likelihood not numerically positive definite.
+Final Hessian of negative penalized log-likelihood not numerically positive definite.
+Final Hessian of negative penalized log-likelihood not numerically positive definite.
+Final Hessian of negative penalized log-likelihood not numerically positive definite.
+Final Hessian of negative penalized log-likelihood not numerically positive definite.
+Final Hessian of negative penalized log-likelihood not numerically positive definite.
+  T2-lin-b eg_0.7: error in evaluating the argument 'x' in selecting a method for function 'mean': Some gradient non-finite
+Final Hessian of negative penalized log-likelihood not numerically positive definite.
+Final Hessian of negative penalized log-likelihood not numerically positive definite.
+Final Hessian of negative penalized log-likelihood not numerically positive definite.
+  T2-lin-b eg_0.8: error in evaluating the argument 'x' in selecting a method for function 'mean': Some gradient non-finite
+Final Hessian of negative penalized log-likelihood not numerically positive definite.
+Final Hessian of negative penalized log-likelihood not numerically positive definite.
+Final Hessian of negative penalized log-likelihood not numerically positive definite.
+Final Hessian of negative penalized log-likelihood not numerically positive definite.
+Final Hessian of negative penalized log-likelihood not numerically positive definite.
+Final Hessian of negative penalized log-likelihood not numerically positive definite.
+Final Hessian of negative penalized log-likelihood not numerically positive definite.
+Final Hessian of negative penalized log-likelihood not numerically positive definite.
+Final Hessian of negative penalized log-likelihood not numerically positive definite.
+Final Hessian of negative penalized log-likelihood not numerically positive definite.
+Final Hessian of negative penalized log-likelihood not numerically positive definite.
+Final Hessian of negative penalized log-likelihood not numerically positive definite.
+Final Hessian of negative penalized log-likelihood not numerically positive definite.
+Final Hessian of negative penalized log-likelihood not numerically positive definite.
+Final Hessian of negative penalized log-likelihood not numerically positive definite.
+Final Hessian of negative penalized log-likelihood not numerically positive definite.
+Final Hessian of negative penalized log-likelihood not numerically positive definite.
+Final Hessian of negative penalized log-likelihood not numerically positive definite.
+Final Hessian of negative penalized log-likelihood not numerically positive definite.
+Final Hessian of negative penalized log-likelihood not numerically positive definite.
+  T2-lin-b eg_0.9: error in evaluating the argument 'x' in selecting a method for function 'mean': Some gradient non-finite
+Final Hessian of negative penalized log-likelihood not numerically positive definite.
+  T2-lin-b eg_0.95: error in evaluating the argument 'x' in selecting a method for function 'mean': Some gradient non-finite
+  T2-lin-b eg_0.7: error in evaluating the argument 'x' in selecting a method for function 'mean': Some gradient non-finite
+Final Hessian of negative penalized log-likelihood not numerically positive definite.
+Final Hessian of negative penalized log-likelihood not numerically positive definite.
+Final Hessian of negative penalized log-likelihood not numerically positive definite.
+Final Hessian of negative penalized log-likelihood not numerically positive definite.
+Final Hessian of negative penalized log-likelihood not numerically positive definite.
+Final Hessian of negative penalized log-likelihood not numerically positive definite.
+  T2-lin-b eg_0.95: error in evaluating the argument 'x' in selecting a method for function 'mean': Some gradient non-finite
+Final Hessian of negative penalized log-likelihood not numerically positive definite.
+Final Hessian of negative penalized log-likelihood not numerically positive definite.
+Final Hessian of negative penalized log-likelihood not numerically positive definite.
+[10:05] T2-thr-b (30 Wiederholungen)
+Final Hessian of negative penalized log-likelihood not numerically positive definite.
+Final Hessian of negative penalized log-likelihood not numerically positive definite.
+Final Hessian of negative penalized log-likelihood not numerically positive definite.
+Final Hessian of negative penalized log-likelihood not numerically positive definite.
+Final Hessian of negative penalized log-likelihood not numerically positive definite.
+Final Hessian of negative penalized log-likelihood not numerically positive definite.
+Final Hessian of negative penalized log-likelihood not numerically positive definite.
+Final Hessian of negative penalized log-likelihood not numerically positive definite.
+Final Hessian of negative penalized log-likelihood not numerically positive definite.
+Final Hessian of negative penalized log-likelihood not numerically positive definite.
+Final Hessian of negative penalized log-likelihood not numerically positive definite.
+Final Hessian of negative penalized log-likelihood not numerically positive definite.
+  T2-thr-b eg_0.7: error in evaluating the argument 'x' in selecting a method for function 'mean': Some gradient non-finite
+Final Hessian of negative penalized log-likelihood not numerically positive definite.
+Final Hessian of negative penalized log-likelihood not numerically positive definite.
+Final Hessian of negative penalized log-likelihood not numerically positive definite.
+Final Hessian of negative penalized log-likelihood not numerically positive definite.
+Final Hessian of negative penalized log-likelihood not numerically positive definite.
+Final Hessian of negative penalized log-likelihood not numerically positive definite.
+  T2-thr-b eg_0.95: error in evaluating the argument 'x' in selecting a method for function 'mean': Some gradient non-finite
+Final Hessian of negative penalized log-likelihood not numerically positive definite.
+Final Hessian of negative penalized log-likelihood not numerically positive definite.
+  T2-thr-b eg_0.8: error in evaluating the argument 'x' in selecting a method for function 'mean': Some gradient non-finite
+Final Hessian of negative penalized log-likelihood not numerically positive definite.
+Final Hessian of negative penalized log-likelihood not numerically positive definite.
+Final Hessian of negative penalized log-likelihood not numerically positive definite.
+Final Hessian of negative penalized log-likelihood not numerically positive definite.
+Final Hessian of negative penalized log-likelihood not numerically positive definite.
+Final Hessian of negative penalized log-likelihood not numerically positive definite.
+Final Hessian of negative penalized log-likelihood not numerically positive definite.
+Final Hessian of negative penalized log-likelihood not numerically positive definite.
+Final Hessian of negative penalized log-likelihood not numerically positive definite.
+Final Hessian of negative penalized log-likelihood not numerically positive definite.
+Final Hessian of negative penalized log-likelihood not numerically positive definite.
+Final Hessian of negative penalized log-likelihood not numerically positive definite.
+Final Hessian of negative penalized log-likelihood not numerically positive definite.
+  T2-thr-b eg_0.95: error in evaluating the argument 'x' in selecting a method for function 'mean': Some gradient non-finite
+Final Hessian of negative penalized log-likelihood not numerically positive definite.
+Final Hessian of negative penalized log-likelihood not numerically positive definite.
+  T2-thr-b eg_0.7: error in evaluating the argument 'x' in selecting a method for function 'mean': Some gradient non-finite
+Final Hessian of negative penalized log-likelihood not numerically positive definite.
+Final Hessian of negative penalized log-likelihood not numerically positive definite.
+Final Hessian of negative penalized log-likelihood not numerically positive definite.
+Final Hessian of negative penalized log-likelihood not numerically positive definite.
+Final Hessian of negative penalized log-likelihood not numerically positive definite.
+Final Hessian of negative penalized log-likelihood not numerically positive definite.
+Final Hessian of negative penalized log-likelihood not numerically positive definite.
+Final Hessian of negative penalized log-likelihood not numerically positive definite.
+  T2-thr-b eg_0.8: error in evaluating the argument 'x' in selecting a method for function 'mean': Some gradient non-finite
+Final Hessian of negative penalized log-likelihood not numerically positive definite.
+Final Hessian of negative penalized log-likelihood not numerically positive definite.
+  T2-thr-b eg_0.95: error in evaluating the argument 'x' in selecting a method for function 'mean': Some gradient non-finite
+Final Hessian of negative penalized log-likelihood not numerically positive definite.
+Final Hessian of negative penalized log-likelihood not numerically positive definite.
+Final Hessian of negative penalized log-likelihood not numerically positive definite.
+  T2-thr-b eg_0.8: error in evaluating the argument 'x' in selecting a method for function 'mean': Some gradient non-finite
+  T2-thr-b eg_0.9: error in evaluating the argument 'x' in selecting a method for function 'mean': Some gradient non-finite
+Final Hessian of negative penalized log-likelihood not numerically positive definite.
+Final Hessian of negative penalized log-likelihood not numerically positive definite.
+Final Hessian of negative penalized log-likelihood not numerically positive definite.
+Final Hessian of negative penalized log-likelihood not numerically positive definite.
+✓ app/data/threshold.rds geschrieben (5.5 min)

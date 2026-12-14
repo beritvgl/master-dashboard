@@ -1,0 +1,35 @@
+Warning message:
+package ‘rpart’ was built under R version 4.5.2 
+DGP B: E[z^2 1(z>0)] = 0.546 -> beta = 0.905
+[11:59] Zelle 1/10: T1-A
+Final Hessian of negative penalized log-likelihood not numerically positive definite.
+Final Hessian of negative penalized log-likelihood not numerically positive definite.
+[11:59] Zelle 2/10: T1-B
+[11:59] Zelle 3/10: T1-C
+Final Hessian of negative penalized log-likelihood not numerically positive definite.
+[12:00] Zelle 4/10: T1-A-5000
+Final Hessian of negative penalized log-likelihood not numerically positive definite.
+Final Hessian of negative penalized log-likelihood not numerically positive definite.
+Final Hessian of negative penalized log-likelihood not numerically positive definite.
+Final Hessian of negative penalized log-likelihood not numerically positive definite.
+[12:00] Zelle 5/10: T2-lin-a
+Final Hessian of negative penalized log-likelihood not numerically positive definite.
+Final Hessian of negative penalized log-likelihood not numerically positive definite.
+  T2-lin-a EGAM (F_int+F_ext): Some gradient non-finite
+[12:01] Zelle 6/10: T2-lin-b
+Final Hessian of negative penalized log-likelihood not numerically positive definite.
+Final Hessian of negative penalized log-likelihood not numerically positive definite.
+Final Hessian of negative penalized log-likelihood not numerically positive definite.
+[12:02] Zelle 7/10: T2-lin-c
+Final Hessian of negative penalized log-likelihood not numerically positive definite.
+Final Hessian of negative penalized log-likelihood not numerically positive definite.
+Final Hessian of negative penalized log-likelihood not numerically positive definite.
+[12:03] Zelle 8/10: T2-thr-a
+Final Hessian of negative penalized log-likelihood not numerically positive definite.
+[12:04] Zelle 9/10: T2-thr-b
+Final Hessian of negative penalized log-likelihood not numerically positive definite.
+[12:05] Zelle 10/10: T2-thr-c
+Final Hessian of negative penalized log-likelihood not numerically positive definite.
+Validierung …
+Zusammenfassung …
+✓ app/data/simulation.rds geschrieben (6.8 min)
